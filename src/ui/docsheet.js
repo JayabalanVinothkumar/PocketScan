@@ -45,7 +45,7 @@ export function openDocSheet(docId, { onEditPage, onExport, onStats, onSettings,
           stile("💾", b.v, b.u, "Size on phone", go(sheet, () => onStats?.())),
           stile("📐", prefs.pageSize === "letter" ? "Letter" : prefs.pageSize === "auto" ? "Fit" : "A4", "", "PDF page size", go(sheet, () => onExport?.(docId))),
           stile("🎨", MODES_LABEL[topMode] || "Auto", "", "Enhancement", d.pages[0] ? go(sheet, () => onEditPage?.(docId, d.pages[0].id)) : null),
-          stile("🕰️", fmtTime(d.updated), "", `Edited ${fmtDay(d.updated)}`, null)));
+          stile("🕰️", fmtTime(d.updated), "", "Last edit", null)));
       const rows = d.pages.map((p, i) => h("div", { class: "row" },
         tile({ src: p.thumb, pending: !p.thumb, size: 42 }),
         h("button", { class: "grow", style: { textAlign: "left" }, onclick: go(sheet, () => onEditPage?.(docId, p.id)) },

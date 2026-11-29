@@ -10,6 +10,8 @@ export function openSheet(build, { heroFrom = null, onClose, tall = false, full 
   if (!stacked) while (stack.length) stack.pop().close(true);
   const scrim = h("div", { class: "scrim" });
   const body = h("div", { class: "sbody" });
+  const nativeAppend = body.append.bind(body);
+  body.append = (...kids) => nativeAppend(...kids.filter((k) => k != null && k !== false));   // allow optional (null) children
   const sheet = h("div", { class: "sheet" + (tall ? " tall" : "") + (full ? " full" : "") + (cls ? " " + cls : ""), role: "dialog" }, h("div", { class: "grab" }), body);
   const z = 50 + stack.length * 2; scrim.style.zIndex = z; sheet.style.zIndex = z + 1;
   document.body.append(scrim, sheet);

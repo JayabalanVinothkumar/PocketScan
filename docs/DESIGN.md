@@ -1,0 +1,32 @@
+# PocketScan Studio — design notes
+
+PocketScan uses the **Studio** design language from FuelTrack Studio: paper and ink, liquid glass for floating controls only,
+pictures and big rounded numbers first, every interaction on springs.
+
+## Tokens (`styles/tokens.css`)
+- Light: paper `#F4F1EC`, ink `#16171B`, ink-2 62 %, ink-3 38 %, hairline 8 %. Dark: paper `#0E0F12`, ink `#F2F0EC`, hairline white 8 %. Follows `prefers-color-scheme`.
+- Semantic: good `#3FB27F` (finished pages), over/danger `#E5654B` (delete, invalid crop).
+- Category accents mapped to scanning: blue `#6E8BFF` = pages/charts, amber `#F2B544` = processing, pink `#E7739A` = storage.
+- Radii 30 / 22 / 16 / 12, pills fully round. System font; numbers in `ui-rounded`, tabular, −0.03 em.
+
+## Layout
+| Place | What it does |
+|---|---|
+| Top bar (3 glass pills on a solid paper band + 14 px fade) | **Grid** button → overview · **Title pill** (split-flap on document change; tap = rename) · **Page gauge** (ring = share of pages finished, number = page count; tap = document dashboard) |
+| Main surface | One document at a time; its pages as big picture cards. Swipe left/right between documents (spring paging, rubber-band ends, velocity hand-off). |
+| Overview grid | Pinch in or tap the grid button. 3 columns (4 when wide), square 22 px tiles, sticky month headers. Flock transition with arcs, stagger and overshoot; pinch scrubs it live. Long-press = peek. |
+| Action bar | ＋ (action grid) · **Scan** (new document) · Photos (import as new document). Above the keyboard via `visualViewport`. |
+| Sheets | Every secondary screen; spring in, drag down to dismiss with rubber-banding, scrim. Confirmations are stacked sheets. |
+
+## Signature effects
+- **Ambient backdrop** (`src/gl/backdrop.js`): mesh gradient + paper grain at ⅓ resolution, ~30 fps idle, paused when hidden; warmth follows how full the open document is; taps on empty paper ripple it.
+- **Lens shockwave** (`src/gl/lens.js`) on commits: saving a page, finishing a batch, exporting, view switches.
+- **Develop shimmer → dissolve reveal** (`src/gl/fx.js`) on tiles and cards while a page is still being scanned.
+- Status steps as small glass pills ("Saving photo ✓ · Finding the page").
+- `prefers-reduced-motion`: no lens or ripples, backdrop renders a still frame.
+
+## Code map
+- `src/core` — `store` (IndexedDB, same DB as v1), `imaging` (detect, warp, enhancement modes), `pdf`, `pipeline` (save-first capture), `prefs`, `spring`, `gestures`, `bus`, `util`.
+- `src/ui` — one file per view or sheet: `header`, `pager`, `grid`, `transition`, `tile`, `actionbar`, `addmenu`, `editor`, `camera`, `docsheet`, `exportsheet`, `settings`, `stats`, `confirm`, `status`, `charts`, `sheet`, `dom`, `labels`.
+- `src/gl` — `gl`, `backdrop`, `lens`, `fx`.
+- `styles` — `tokens`, `base`, `glass`, `main`, `grid`, `sheet`, `editor`.

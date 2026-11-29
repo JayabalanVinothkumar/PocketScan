@@ -35,7 +35,7 @@ export function createGrid(root, { onOpen, onBack, onSettings, onScan, pinch }) 
       h("div", { class: "ghead" }, h("span", { class: "d" }, monthTitle(ds[0].created)), h("span", { class: "k num" }, plural(ds.length, "scan"))),
       h("div", { class: "gtiles" }, ...ds.map((d) => docTile(d)))));
     const emptyBtn = h("button", { class: "btn primary", style: { margin: "16px auto 0" }, onclick: () => onScan() }, icon("camera"), "Scan a document");
-    scroller.replaceChildren(title, ...(secs.length ? secs : [h("div", { class: "gempty" }, "Nothing here yet — your first scan is one tap away.", emptyBtn)]));
+    scroller.replaceChildren(h("div", { class: "ginner" }, title, ...(secs.length ? secs : [h("div", { class: "gempty" }, "Nothing here yet — your first scan is one tap away.", emptyBtn)])));
     dirty = false;
   }
   on("docs", () => { dirty = true; if (el.classList.contains("on")) build(); });

@@ -1,4 +1,5 @@
 /* Page editor sheet (Crop / Enhance) and the full-screen camera. */
+.sheet.editor { background: var(--paper); }
 .sheet.editor .sbody { display: flex; flex-direction: column; padding: 6px 14px 14px; overflow: hidden; }
 .ebar { display: flex; align-items: center; gap: 8px; flex: none; }
 .ebar .seg { flex: 1; margin: 0; }

@@ -27,7 +27,9 @@ export function createPager(root, { onChange, onOpenPage, onPageMenu, onAddPage,
   const track = h("div", { class: "track" });
   pager.append(track); root.append(pager);
   const mounted = new Map(); // docId -> el
-  let list = store.docs(), idx = 0, x = 0, anim = null, W = innerWidth;
+  let list = store.docs(), idx = 0, x = 0, anim = null, W = innerWidth, panned = 0;
+  // a swipe must never also count as a tap on the card underneath
+  pager.addEventListener("click", (e) => { if (performance.now() - panned < 450) { e.stopPropagation(); e.preventDefault(); } }, true);
 
   const cur = () => list[idx] || null;
 
@@ -127,6 +129,7 @@ export function createPager(root, { onChange, onOpenPage, onPageMenu, onAddPage,
       track.style.transform = `translateX(${x}px)`;
     },
     panEnd: ({ dx, vx }) => {
+      panned = performance.now();
       const projected = dx + vx * 0.18;
       let dir = 0;
       if (projected < -W * 0.35 && idx < list.length - 1) dir = 1;

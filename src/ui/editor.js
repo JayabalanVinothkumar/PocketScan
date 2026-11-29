@@ -151,9 +151,11 @@ export function openEditor({ docId, page: original, prev, isNew = false, mode = 
         Object.assign(fl.style, { width: ir.width + "px", height: ir.height + "px", borderRadius: "6px" });
         document.getElementById("flyers").append(fl);
         stage.style.opacity = "0";
+        setTimeout(() => { stage.style.opacity = ""; fl.remove(); }, 1600);   // never leave the stage hidden
         setTimeout(() => {
           const target = (current === "crop" ? cropCv : prevCv).getBoundingClientRect();
           const tr = current === "crop" && geom ? { left: target.left + geom.ox, top: target.top + geom.oy, width: geom.dw } : target;
+          if (!tr.width) { fl.remove(); stage.style.opacity = ""; return; }
           spring({ from: { x: ir.left, y: ir.top, s: 1 }, to: { x: tr.left, y: tr.top, s: tr.width / ir.width }, config: { stiffness: 240, damping: 24 },
             onUpdate: ({ x, y, s }) => (fl.style.transform = `translate(${x}px, ${y}px) scale(${s})`) }).promise.then(() => { stage.style.transition = "opacity .18s"; stage.style.opacity = ""; setTimeout(() => fl.remove(), 120); });
         }, 260);

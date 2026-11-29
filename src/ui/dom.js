@@ -55,6 +55,8 @@ export function toast(text, ms = 2200) {
   document.querySelector(".toast")?.remove();
   const t = h("div", { class: "toast glass" }, text);
   document.body.append(t);
+  const sb = document.querySelector(".status");   // sit below any processing pills
+  if (sb && sb.children.length) t.style.top = sb.getBoundingClientRect().bottom + 8 + "px";
   clearTimeout(toastT);
   toastT = setTimeout(() => { t.style.transition = "opacity .3s, transform .3s"; t.style.opacity = 0; t.style.transform = "translate(-50%,-8px)"; setTimeout(() => t.remove(), 320); }, ms);
 }
