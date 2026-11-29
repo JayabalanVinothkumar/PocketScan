@@ -1,0 +1,8 @@
+# Keep secrets and local test output out of the repo
+.env
+*.key
+secrets*
+keys.json
+node_modules/
+test-results/
+.DS_Store

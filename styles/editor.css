@@ -1,0 +1,49 @@
+/* Page editor sheet (Crop / Enhance) and the full-screen camera. */
+.sheet.editor .sbody { display: flex; flex-direction: column; padding: 6px 14px 14px; overflow: hidden; }
+.ebar { display: flex; align-items: center; gap: 8px; flex: none; }
+.ebar .seg { flex: 1; margin: 0; }
+.ebar .btn { height: 40px; border-radius: 14px; padding: 0 14px; }
+.stage { position: relative; flex: 1; min-height: 0; margin: 10px -4px 8px; border-radius: 24px; overflow: hidden; background: var(--stage-bg); touch-action: none; }
+.stage::before { content: ""; position: absolute; inset: 0; background: var(--stage-floor); }
+.stage canvas.crop { position: absolute; left: 0; top: 0; width: 100%; height: 100%; touch-action: none; }
+.stage canvas.prev { position: absolute; background: #fff; border-radius: 4px; box-shadow: 0 18px 36px -18px rgba(40,28,18,.55), 0 2px 6px -3px rgba(40,28,18,.25); }
+.loupe { position: absolute; top: 12px; width: 116px; height: 116px; border-radius: 58px; border: 2px solid #fff; box-shadow: 0 6px 20px rgba(0,0,0,.4); display: none; pointer-events: none; background: #000; }
+.etools { display: flex; justify-content: center; gap: 8px; flex: none; }
+.etools .tb { flex: 1; max-width: 110px; height: 54px; border-radius: 16px; background: var(--hair); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11.5px; font-weight: 500; color: var(--ink-2); }
+.etools .tb.on { background: var(--accent); color: var(--paper); }
+.etools .tb .icon { width: 20px; height: 20px; }
+.chips-row { display: flex; gap: 10px; overflow-x: auto; padding: 2px 2px 10px; margin: 0 -14px; padding-left: 14px; padding-right: 14px; scrollbar-width: none; flex: none; }
+.chips-row::-webkit-scrollbar { display: none; }
+.fchip { flex: none; display: flex; flex-direction: column; align-items: center; gap: 5px; font-size: 11.5px; color: var(--ink-3); width: 66px; }
+.fchip canvas { width: 62px; height: 62px; border-radius: 16px; border: 2px solid transparent; background: var(--hair); object-fit: cover; transition: border-color .25s, transform .3s cubic-bezier(.2,1.4,.4,1); }
+.fchip.on { color: var(--ink); font-weight: 600; }
+.fchip.on canvas { border-color: var(--accent); transform: scale(1.04); }
+.adjust { flex: none; padding: 0 4px 6px; }
+.adjust label { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--ink-2); padding: 3px 0; }
+.adjust label span { width: 78px; }
+.adjust label output { width: 34px; text-align: right; font: 500 13px var(--font-round); }
+.adjust input[type=range] { flex: 1; accent-color: var(--ink); }
+
+/* camera */
+.cam { position: fixed; inset: 0; z-index: 55; background: #000; display: flex; flex-direction: column; color: #fff; transform-origin: 50% 92%; }
+.cam .ctop { display: flex; align-items: center; gap: 8px; padding: calc(var(--sat) + 10px) 12px 8px; }
+.cam .ctop .sp { flex: 1; }
+.cam .pill { height: 40px; padding: 0 14px; border-radius: 999px; display: inline-flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 600; color: #fff;
+  background: rgba(255,255,255,.14); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
+.cam .pill.on { background: #fff; color: #000; }
+.cam .pill .icon { width: 19px; height: 19px; }
+.cam .res { font: 500 12px var(--font-round); color: rgba(255,255,255,.6); }
+.cam .view { flex: 1; position: relative; min-height: 0; overflow: hidden; }
+.cam video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.cam canvas.ov { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
+.cam .flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
+.cam .err { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 30px; text-align: center; color: rgba(255,255,255,.75); }
+.cam .err .btn { background: rgba(255,255,255,.14); color: #fff; min-width: 210px; }
+.cam .err .btn.primary { background: #fff; color: #000; }
+.cam .cbar { display: flex; align-items: center; justify-content: space-between; padding: 16px 24px calc(var(--sab) + 16px); }
+.cam .shutter { width: 76px; height: 76px; border-radius: 50%; border: 5px solid #fff; background: #fff; box-shadow: inset 0 0 0 3px #000; }
+.cam .stack { width: 52px; height: 52px; border-radius: 14px; overflow: hidden; background: rgba(255,255,255,.12); display: grid; place-items: center; position: relative; }
+.cam .stack img { width: 100%; height: 100%; object-fit: cover; }
+.cam .stack .n { position: absolute; right: -2px; top: -2px; min-width: 20px; height: 20px; border-radius: 10px; background: var(--good); font: 700 12px/20px var(--font-round); text-align: center; padding: 0 5px; }
+.cam .done { min-width: 92px; height: 44px; border-radius: 22px; background: #fff; color: #000; font-weight: 600; font-size: 15px; }
+.cam .done[disabled] { opacity: .35; }
