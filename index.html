@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="apple-mobile-web-app-title" content="PocketScan">
 <meta name="theme-color" content="#0e1013">
 <link rel="manifest" href="manifest.webmanifest">
@@ -13,12 +13,12 @@
 <link rel="icon" href="icon-180.png">
 <title>PocketScan</title>
 <style>
-:root{--bg:#0e1013;--panel:#161a1f;--panel2:#222730;--line:#2a2f38;--text:#eef1f4;--muted:#8d95a2;--acc:#1fbf75;--danger:#ff5d5d;--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px)}
+:root{--bg:#0e1013;--panel:#161a1f;--panel2:#222730;--line:#2a2f38;--text:#eef1f4;--muted:#8d95a2;--acc:#1fbf75;--danger:#ff5d5d;--st:max(env(safe-area-inset-top),0px);--sb:env(safe-area-inset-bottom,0px)}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:15px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none;overscroll-behavior:none;-webkit-touch-callout:none}
 .screen{position:fixed;inset:0;display:none;flex-direction:column;background:var(--bg)}
 .screen.active{display:flex}
-header{padding:calc(var(--st) + 8px) 12px 8px;display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--line);min-height:52px}
+header{padding:calc(var(--st) + 8px) 12px 8px;background:var(--bg);position:relative;z-index:2;display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--line);min-height:52px}
 header h1{font-size:19px;margin:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:700}
 .btn{appearance:none;border:0;background:var(--panel2);color:var(--text);padding:10px 14px;border-radius:12px;font:inherit;font-weight:600;display:inline-flex;align-items:center;gap:6px;justify-content:center;cursor:pointer;white-space:nowrap}
 .btn.acc{background:var(--acc);color:#03140b}
