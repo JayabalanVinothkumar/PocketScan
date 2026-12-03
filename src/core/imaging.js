@@ -171,18 +171,70 @@ export function sharpenY(id, amt) {
     for (let x = 0; x < w; x++) { const p = r + x, bl = (T[u2 + x] + 4 * T[u1 + x] + 6 * T[p] + 4 * T[d1 + x] + T[d2 + x]) * 0.0625, dl = Y[p] - bl;
       if (dl > -2.5 && dl < 2.5) continue; const a = dl * amt, i = p * 4; d[i] += a; d[i + 1] += a; d[i + 2] += a; } }
 }
+// Fold & crease removal: a fine paper-shading map from luminance (block max → small dilate → light blur)
+// compared with a wide reference. Mild, narrow shadows (folds, creases, crumples) are divided out; big dark
+// objects (photos, filled boxes, redaction bars) are left alone because their ratio is far below paper.
+export function unfold(id) {
+  const { width: w, height: h, data: d } = id;
+  const bs = Math.max(2, Math.round(Math.max(w, h) / 700)), sw = Math.ceil(w / bs), sh = Math.ceil(h / bs), M = sw * sh;
+  const a = new Float32Array(M), t = new Float32Array(M);
+  for (let y = 0; y < h; y++) { const by = ((y / bs) | 0) * sw; for (let x = 0, i = y * w * 4; x < w; x++, i += 4) {
+    const l = .299 * d[i] + .587 * d[i + 1] + .114 * d[i + 2], b = by + ((x / bs) | 0); if (l > a[b]) a[b] = l; } }
+  morph(a, t, sw, sh, 2, true);                           // erase text strokes (≈ 5 cells)
+  const ref = new Float32Array(a); morph(ref, t, sw, sh, 9, true);
+  const R = blurGray(blurGray(ref, sw, sh, 6), sw, sh, 6), F = blurGray(blurGray(a, sw, sh, 2), sw, sh, 1);
+  const corr = new Float32Array(M);
+  for (let b = 0; b < M; b++) {
+    const r = clamp(F[b] / Math.max(R[b], 1), 0, 1);
+    let k = (r - 0.45) / 0.2; k = k < 0 ? 0 : k > 1 ? 1 : k * k * (3 - 2 * k);  // 0 for big dark objects, 1 for shading
+    corr[b] = 1 - (1 - r) * k;
+  }
+  const xi = new Int32Array(w), xf = new Float32Array(w);
+  for (let x = 0; x < w; x++) { const fx = clamp((x + 0.5) / bs - 0.5, 0, Math.max(0, sw - 1.001)); xi[x] = fx | 0; xf[x] = fx - (fx | 0); }
+  for (let y = 0; y < h; y++) {
+    const fy = clamp((y + 0.5) / bs - 0.5, 0, Math.max(0, sh - 1.001)), y0 = fy | 0, wy = fy - y0, r0 = y0 * sw, r1 = Math.min(sh - 1, y0 + 1) * sw;
+    for (let x = 0, i = y * w * 4; x < w; x++, i += 4) {
+      const x0 = xi[x], x1 = Math.min(sw - 1, x0 + 1), wx = xf[x];
+      const c = (corr[r0 + x0] * (1 - wx) + corr[r0 + x1] * wx) * (1 - wy) + (corr[r1 + x0] * (1 - wx) + corr[r1 + x1] * wx) * wy;
+      if (c > 0.995) continue;
+      const m = 1 / Math.max(c, 0.45); d[i] *= m; d[i + 1] *= m; d[i + 2] *= m;
+    }
+  }
+}
+// Edge clean-up: dark background that is still visible along the page edges (crumpled or curled borders)
+// is flood-filled from the border inside a narrow band and painted paper white.
+export function cleanEdges(id) {
+  const { width: w, height: h, data: d } = id;
+  const bs = Math.max(1, Math.round(Math.max(w, h) / 500)), sw = Math.ceil(w / bs), sh = Math.ceil(h / bs), M = sw * sh;
+  const sum = new Float32Array(M), cnt = new Float32Array(M);
+  for (let y = 0; y < h; y++) { const by = ((y / bs) | 0) * sw; for (let x = 0, i = y * w * 4; x < w; x++, i += 4) { const b = by + ((x / bs) | 0); sum[b] += .299 * d[i] + .587 * d[i + 1] + .114 * d[i + 2]; cnt[b]++; } }
+  const dark = new Uint8Array(M); for (let b = 0; b < M; b++) dark[b] = sum[b] / cnt[b] < 150 ? 1 : 0;
+  const bx = Math.max(2, Math.round(sw * 0.05)), by = Math.max(2, Math.round(sh * 0.05));
+  const inBand = (x, y) => x < bx || y < by || x >= sw - bx || y >= sh - by;
+  const mask = new Uint8Array(M), st = [];
+  const seed = (x, y) => { const b = y * sw + x; if (dark[b] && !mask[b]) { mask[b] = 1; st.push(b); } };
+  for (let x = 0; x < sw; x++) { seed(x, 0); seed(x, sh - 1); }
+  for (let y = 0; y < sh; y++) { seed(0, y); seed(sw - 1, y); }
+  while (st.length) { const b = st.pop(), x = b % sw, y = (b / sw) | 0;
+    for (const [nx, ny] of [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]]) { if (nx < 0 || ny < 0 || nx >= sw || ny >= sh || !inBand(nx, ny)) continue; seed(nx, ny); } }
+  let any = 0; for (let b = 0; b < M; b++) any |= mask[b]; if (!any) return;
+  const grown = new Uint8Array(mask);                    // cover the soft fringe next to the shadow
+  for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) if (mask[y * sw + x]) for (let k = -2; k <= 2; k++) for (let j = -2; j <= 2; j++) { const nx = x + j, ny = y + k; if (nx >= 0 && ny >= 0 && nx < sw && ny < sh && inBand(nx, ny)) grown[ny * sw + nx] = 1; }
+  for (let y = 0; y < h; y++) { const row = ((y / bs) | 0) * sw; for (let x = 0, i = y * w * 4; x < w; x++, i += 4) if (grown[row + ((x / bs) | 0)]) { d[i] = d[i + 1] = d[i + 2] = 255; } }
+}
+const smooth = (a, b, x) => { let t = (x - a) / (b - a); t = t < 0 ? 0 : t > 1 ? 1 : t; return t * t * (3 - 2 * t); };
 export const MODES = {
   original: {},
   lighten: { gamma: 0.72, hi: 246, sat: 1.08 },
-  auto: { flat: 1, auto: 1, gamma: 1.18, sat: 1.2, clean: 1 },          // "Omni": adapts to each page
-  magic: { flat: 1, auto: 1, gamma: 1.32, sat: 1.55, clean: 0.5, color: 1 },
-  noshadow: { flat: 1, auto: 0.5, gamma: 1.05, sat: 1.05 },
-  gray: { flat: 1, auto: 1, gamma: 1.22, mono: 1 },
+  auto: { flat: 1, auto: 1, gamma: 1.2, sat: 1.2, clean: 1, white: 0.86 },          // "Omni": adapts to each page
+  magic: { flat: 1, auto: 1, gamma: 1.32, sat: 1.55, clean: 0.5, color: 1, white: 0.84 },
+  noshadow: { flat: 1, auto: 0.5, gamma: 1.05, sat: 1.05, white: 0.93 },
+  gray: { flat: 1, auto: 1, gamma: 1.22, mono: 1, white: 0.86 },
   bw: { flat: 1, bw: 1 }
 };
 export function applyFilter(id, filter, adj) {
   adj = adj || {}; const o = MODES[filter] || MODES.auto, d = id.data, n = d.length;
-  if (o.flat) flatten(id);
+  if (o.flat) { flatten(id); unfold(id); cleanEdges(id); }
   const st = (o.auto || o.bw) ? lumaStats(d) : null;
   const bri = adj.b || 0, cf = Math.tan(((adj.c || 0) / 100 * 0.85 + 1) * Math.PI / 4);
   if (o.bw) {
@@ -198,13 +250,19 @@ export function applyFilter(id, filter, adj) {
   for (let v = 0; v < 256; v++) { let x = clamp((v - lo) / (hi - lo), 0, 1); x = Math.pow(x, g) * 255; lut[v] = (x - 128) * cf + 128 + bri; }
   const isColor = o.color || (st && st.colorful > 0.03);
   const sat = o.sat || 1, clean = o.clean ? (isColor ? 0.45 : 1) * o.clean : 0, c0 = 10 * clean, c1 = 34 * clean;
+  // soft white point: near-paper greys (left-over crease shading, paper texture) become clean white;
+  // the knee moves with the brightness slider, colour is protected.
+  const W1 = o.white ? clamp(o.white + bri / 400, 0.6, 0.98) : 0, W0 = W1 - 0.16;
   for (let i = 0; i < n; i += 4) {
     let r = d[i], gg = d[i + 1], b = d[i + 2]; const l = .299 * r + .587 * gg + .114 * b;
-    if (o.mono) { const v = lut[l | 0]; d[i] = d[i + 1] = d[i + 2] = v; continue; }
+    if (o.mono) { let v = lut[l | 0]; if (W1) v += (255 - v) * smooth(W0, W1, v / 255); d[i] = d[i + 1] = d[i + 2] = v; continue; }
+    const mx = r > gg ? (r > b ? r : b) : (gg > b ? gg : b), mn = r < gg ? (r < b ? r : b) : (gg < b ? gg : b), ch = mx - mn;
     let s = sat;
-    if (clean) { const mx = r > gg ? (r > b ? r : b) : (gg > b ? gg : b), mn = r < gg ? (r < b ? r : b) : (gg < b ? gg : b), ch = mx - mn; s *= ch <= c0 ? 0 : ch >= c1 ? 1 : (ch - c0) / (c1 - c0); }
+    if (clean) s *= ch <= c0 ? 0 : ch >= c1 ? 1 : (ch - c0) / (c1 - c0);
     if (s !== 1) { r = clamp(l + (r - l) * s, 0, 255); gg = clamp(l + (gg - l) * s, 0, 255); b = clamp(l + (b - l) * s, 0, 255); }
-    d[i] = lut[r | 0]; d[i + 1] = lut[gg | 0]; d[i + 2] = lut[b | 0];
+    r = lut[r | 0]; gg = lut[gg | 0]; b = lut[b | 0];
+    if (W1) { const t = smooth(W0, W1, (.299 * r + .587 * gg + .114 * b) / 255) * (1 - smooth(18, 60, ch)); if (t > 0) { r += (255 - r) * t; gg += (255 - gg) * t; b += (255 - b) * t; } }
+    d[i] = r; d[i + 1] = gg; d[i + 2] = b;
   }
   if ((adj.s || 0) > 0) sharpenY(id, adj.s / 100 * 1.3);
   return id;

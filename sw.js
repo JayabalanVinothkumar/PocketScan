@@ -1,5 +1,5 @@
 // Offline cache for PocketScan Studio. Bump VERSION on every release and list every shipped file.
-const VERSION = "studio-2.0.0";
+const VERSION = "studio-2.1.0";
 const SHELL = [
   "./",
   "./index.html",

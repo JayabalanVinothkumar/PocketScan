@@ -1,5 +1,11 @@
 # Progress
 
+## v2.1.0 — CamScanner-grade cleanup (2026-12-03)
+- **Fold & crease removal** (`unfold` in `src/core/imaging.js`): a fine paper-shading map divides out narrow, mild shadows from folds and crumples; big dark objects (boxes, photos, redaction bars) are protected.
+- **Edge clean-up** (`cleanEdges`): dark background still visible along curled page edges is flood-filled from the border and painted white.
+- **Soft white point** in Auto, Magic Color, No Shadow and Grayscale: near-paper greys become clean white; colours are protected; the knee follows the Brightness slider.
+- Checked on a real crumpled Bürgeramt receipt and a synthetic 9-crease page: folds gone, text unchanged; about 40 % more processing time per page.
+
 ## v2.0.0 — Studio redesign (2026-11-29)
 - Rebuilt as no-build ES modules (core / ui / gl / styles); single 900-line `index.html` retired.
 - Same IndexedDB database and record shapes as v1, so existing scans carry over; new optional `notes` per document.
