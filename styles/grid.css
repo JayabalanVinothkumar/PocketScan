@@ -3,7 +3,7 @@
 #grid.on { visibility: visible; }
 #grid .gscroll { position: absolute; inset: 0; }
 /* padding lives on an inner box so sticky headers measure from the screen edge in every browser */
-.ginner { padding: calc(var(--sat) + 74px) 14px calc(var(--sab) + 40px); }
+.ginner { padding: calc(var(--sat) + 74px) 14px calc(var(--sab) + 120px); }
 .gtitle { padding: 0 6px 6px; }
 .gtitle h1 { font: 700 34px/1.05 var(--font-display); letter-spacing: -.03em; margin: 0; }
 .gtitle p { margin: 6px 0 0; color: var(--ink-3); font-size: 14px; }

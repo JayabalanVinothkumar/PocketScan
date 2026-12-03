@@ -17,7 +17,7 @@ export function docTile(d, size) {
 
 export function createGrid(root, { onOpen, onBack, onSettings, onScan, pinch }) {
   const scroller = h("div", { class: "gscroll scroll" });
-  const back = h("button", { class: "glass glass-btn", "aria-label": "Back to document", onclick: () => onBack() }, icon("doc"));
+  const back = h("button", { class: "glass glass-btn" + (onBack ? "" : " hidden"), "aria-label": "Back to document", onclick: () => onBack?.() }, icon("doc"));
   const gear = h("button", { class: "glass glass-btn", "aria-label": "Settings", onclick: () => onSettings() }, icon("gear"));
   const bar = h("div", { class: "gbar" }, back, h("div", { class: "sp" }), gear);
   const el = h("div", { id: "grid" }, scroller, bar);

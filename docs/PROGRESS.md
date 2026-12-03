@@ -1,5 +1,18 @@
 # Progress
 
+## v3.0.0 — CamScanner-style home + all its tools (2026-12-03)
+- **Home**: search (names, notes and recognised text), a 4×2 tool grid (Smart Scan, PDF Tools, Import Images, Import Files, ID Cards, Extract Text, ID Photo Maker, All) and Recents — newest expanded with Share / To Word / View, select circles on every row.
+- **Tab bar**: Home · Files (month grid) · raised Scan button · Tools (every tool, grouped) · Me (library stats, Settings, Stats, Tips). Selecting documents turns it into Merge · Share · Delete · Done.
+- **Extract Text**: offline OCR (Tesseract.js, English + German, vendored in `vendor/tesseract`), copy or share .txt; text is stored per page and makes documents searchable.
+- **Searchable PDF**: exported PDFs carry an invisible text layer over every recognised word.
+- **To Word**: real .docx (own zip + OOXML writer), text only or text + page images.
+- **Import Files**: PDFs (pdf.js, vendored in `vendor/pdfjs`) and images from the Files app.
+- **ID Cards**: front + back placed at real size (85.6 × 54 mm) on one A4 page.
+- **ID Photo Maker**: frame the face (drag, pinch), 35×45 mm / 2×2 in / 51×51 mm, plus a 10×15 cm print sheet.
+- **PDF tools**: merge, split, compress, export.
+- Document view now opens from Home/Files with the flock transition and has a Back button.
+- Tested end-to-end in Playwright (light + dark): zero page errors.
+
 ## v2.3.0 — Whole-page dewarp (2026-12-03)
 - Replaced the tile-based straightening (2.2.0 could wobble) with a global page model: every text line and table rule is traced, one smooth bend model D(x,y) (cubic across, quadratic down) is fitted by robust least squares, and the page is resampled so all lines run level. Trusted only inside the text area; rejected when it wouldn't clearly help.
 - Real receipt: line wobble 5.5 → 3.8 px, slope 1.5° → 0.8° (the slanted name and totals now level). Synthetic bent page: slope 0.41° → 0.08°.

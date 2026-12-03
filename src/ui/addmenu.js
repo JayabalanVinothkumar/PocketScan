@@ -19,10 +19,14 @@ export function openAddMenu(docId, a) {
         t("➕", "Add page", d ? "Scan into this doc" : "Open a doc first", go(() => a.camera(docId)), !d),
         t("🗂️", "Add photos", d ? "Into this doc" : "Open a doc first", now(() => a.photos(docId)), !d),
         t("📄", "Export", d ? "PDF or JPG" : "Nothing yet", go(() => a.exportDoc(docId)), !d),
+        t("🔤", "Extract text", d ? "Copy the words" : "Nothing yet", go(() => a.text(docId)), !d),
+        t("📝", "To Word", d ? "Editable .docx" : "Nothing yet", go(() => a.word(docId)), !d),
+        t("📕", "PDF tools", "Merge · split", go(() => a.pdfTools(docId))),
         t("✏️", "Rename", d ? "This document" : "Nothing yet", go(() => a.rename(docId)), !d),
         t("🗒️", "Details", d ? plural(d.pages.length, "page") + " · notes" : "Nothing yet", go(() => a.details(docId)), !d),
         t("🗑️", "Delete", d ? "This document" : "Nothing yet", go(() => a.deleteDoc(docId)), !d),
         t("🗃️", "All scans", plural(store.docs().length, "document"), go(() => a.grid())),
+        t("🏠", "Home", "Recents & tools", go(() => a.home())),
         t("📊", "Stats", plural(store.pageCount(), "page"), go(() => a.stats())),
         t("⚙️", "Settings", "Defaults & memory", go(() => a.settings()))));
   });

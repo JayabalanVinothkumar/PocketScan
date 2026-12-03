@@ -9,7 +9,7 @@ export const cameraOpen = () => !!cam;
 /** Close the camera and hand back the shots taken so far (used when the iPhone camera/Photos returns files). */
 export function takeShots() { if (!cam) return []; const s = cam.shots; cam.shots = []; cam.close(true); return s; }
 
-export function openCamera({ onDone, onNative, onPhotos, onCancel }) {
+export function openCamera({ onDone, onNative, onPhotos, onCancel, hint = "" }) {
   if (cam) return;
   const video = h("video", { playsinline: "", muted: "", autoplay: "" });
   video.muted = true;
@@ -19,6 +19,7 @@ export function openCamera({ onDone, onNative, onPhotos, onCancel }) {
     h("button", { class: "btn", onclick: () => onPhotos() }, icon("photo"), "Pick from Photos"));
   const view = h("div", { class: "view" }, video, ov, flash, err);
   const res = h("span", { class: "res num" });
+  const hintEl = hint ? h("div", { class: "hint pill" }, hint) : null;
   const torch = h("button", { class: "pill hidden", "aria-label": "Torch" }, icon("bolt"));
   const native = h("button", { class: "pill", onclick: () => onNative() }, icon("camera"), "iPhone Camera");
   const cancel = h("button", { class: "pill", onclick: () => close() }, "Cancel");
@@ -28,6 +29,7 @@ export function openCamera({ onDone, onNative, onPhotos, onCancel }) {
   const done = h("button", { class: "done", disabled: true, onclick: () => finish() }, "Done");
   const el = h("div", { class: "cam", role: "dialog", "aria-label": "Camera" },
     h("div", { class: "ctop" }, cancel, res, h("div", { class: "sp" }), torch, native), view,
+    hintEl ? h("div", { class: "chint" }, hintEl) : null,
     h("div", { class: "cbar" }, stack, shutter, done));
   document.body.append(el);
   [cancel, native, torch, shutter, done, stack].forEach((b) => pressable(b, { scale: 0.92 }));

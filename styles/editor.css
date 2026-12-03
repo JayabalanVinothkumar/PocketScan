@@ -48,3 +48,5 @@
 .cam .stack .n { position: absolute; right: -2px; top: -2px; min-width: 20px; height: 20px; border-radius: 10px; background: var(--good); font: 700 12px/20px var(--font-round); text-align: center; padding: 0 5px; }
 .cam .done { min-width: 92px; height: 44px; border-radius: 22px; background: #fff; color: #000; font-weight: 600; font-size: 15px; }
 .cam .done[disabled] { opacity: .35; }
+.cam .chint { display: flex; justify-content: center; padding: 10px 0 0; }
+.cam .hint { font-weight: 500; }

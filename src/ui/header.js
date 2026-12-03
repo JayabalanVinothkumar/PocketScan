@@ -1,10 +1,10 @@
-// Top bar: view switch (grid), split-flap document title pill, and the page gauge (ring + page count).
+// Top bar of the document view: back, split-flap document title pill, and the page gauge (ring + page count).
 import { h, icon } from "./dom.js";
 import { spring, SPRINGS, pressable } from "../core/spring.js";
 import { plural, fmtDay } from "../core/util.js";
 
 export function createHeader(root, { onGrid, onTitle, onGauge }) {
-  const gridBtn = h("button", { class: "glass glass-btn", "aria-label": "All scans", onclick: onGrid }, icon("grid"));
+  const gridBtn = h("button", { class: "glass glass-btn", "aria-label": "Back", onclick: onGrid }, icon("back"));
   const flip = h("div", { class: "flip" }, h("div", { class: "t" }), h("div", { class: "s" }));
   const pill = h("button", { class: "glass titlepill", "aria-label": "Rename document", onclick: () => onTitle() }, flip);
   const R = 12, C = 2 * Math.PI * R;

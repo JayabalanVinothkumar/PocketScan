@@ -9,7 +9,10 @@ pictures and big rounded numbers first, every interaction on springs.
 - Category accents mapped to scanning: blue `#6E8BFF` = pages/charts, amber `#F2B544` = processing, pink `#E7739A` = storage.
 - Radii 30 / 22 / 16 / 12, pills fully round. System font; numbers in `ui-rounded`, tabular, −0.03 em.
 
-## Layout
+## Navigation (v3)
+Home (CamScanner layout in Studio dress) · Files · raised Scan · Tools · Me in a glass tab bar. Documents open from Home or Files with the flock transition; Back returns to where you came from. Batch selection on Home replaces the tab bar with Merge · Share · Delete · Done.
+
+## Layout (document view)
 | Place | What it does |
 |---|---|
 | Top bar (3 glass pills on a solid paper band + 14 px fade) | **Grid** button → overview · **Title pill** (split-flap on document change; tap = rename) · **Page gauge** (ring = share of pages finished, number = page count; tap = document dashboard) |
@@ -26,7 +29,8 @@ pictures and big rounded numbers first, every interaction on springs.
 - `prefers-reduced-motion`: no lens or ripples, backdrop renders a still frame.
 
 ## Code map
-- `src/core` — `store` (IndexedDB, same DB as v1), `imaging` (detect, warp, enhancement modes), `pdf`, `pipeline` (save-first capture), `prefs`, `spring`, `gestures`, `bus`, `util`.
-- `src/ui` — one file per view or sheet: `header`, `pager`, `grid`, `transition`, `tile`, `actionbar`, `addmenu`, `editor`, `camera`, `docsheet`, `exportsheet`, `settings`, `stats`, `confirm`, `status`, `charts`, `sheet`, `dom`, `labels`.
+- `vendor/` — Tesseract.js (OCR, eng+deu) and pdf.js, loaded lazily and cached by the service worker.
+- `src/core` — `ocr`, `docx` + `zip`, `compose` (PDF import, ID card, ID photo, merge/split), `store` (IndexedDB, same DB as v1), `imaging` (detect, warp, enhancement modes), `pdf`, `pipeline` (save-first capture), `prefs`, `spring`, `gestures`, `bus`, `util`.
+- `src/ui` — one file per view or sheet: `home`, `tabbar`, `tools`, `me`, `convert` (Extract Text, To Word, PDF tools, ID photo, pickers), `header`, `pager`, `grid`, `transition`, `tile`, `actionbar`, `addmenu`, `editor`, `camera`, `docsheet`, `exportsheet`, `settings`, `stats`, `confirm`, `status`, `charts`, `sheet`, `dom`, `labels`.
 - `src/gl` — `gl`, `backdrop`, `lens`, `fx`.
 - `styles` — `tokens`, `base`, `glass`, `main`, `grid`, `sheet`, `editor`.

@@ -18,6 +18,9 @@ Offline document scanner for iPhone (PWA) — turns photos into crisp, high-qual
 - Multi-page documents: reorder, delete, add, rename
 - Export PDF (A4 / Letter / fit image; High / Medium / Small) or JPGs, via the iOS share sheet
 
+## Features
+Smart Scan (live edges, batch, flash) · fold & shadow removal · page straightening · 7 enhancement modes · Extract Text (offline OCR, English + German) · searchable PDF · To Word (.docx) · Import images and PDFs · ID Cards (front + back on A4) · ID Photo Maker · merge / split / compress · search inside scans.
+
 ## Code
 No-build ES modules: `src/core` (data, imaging, PDF, springs, gestures), `src/ui` (one file per view or sheet), `src/gl` (WebGL effects), `styles/`. See `docs/DESIGN.md` and `docs/PROGRESS.md`.
 

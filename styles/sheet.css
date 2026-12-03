@@ -28,6 +28,7 @@
 .btn.danger { color: var(--over); }
 .btn.danger.solid { background: var(--over); color: #fff; }
 .btn.wide { grid-column: 1 / -1; }
+.sbody > .btn.wide { width: 100%; margin-top: 12px; }
 .btn[disabled] { opacity: .4; }
 
 /* lists */
@@ -54,8 +55,8 @@ textarea.notes { width: 100%; min-height: 84px; border: 0; outline: 0; backgroun
 
 /* ＋ menu */
 .agrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 12px 0 6px; }
-.atile { aspect-ratio: 1 / 1.02; border-radius: 22px; background: var(--hair); display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-end; padding: 12px; text-align: left; gap: 2px; position: relative; overflow: hidden; }
-.atile .ae { position: absolute; top: 10px; left: 11px; font-size: 26px; filter: drop-shadow(0 6px 8px rgba(0,0,0,.15)); }
+.atile { min-height: 108px; border-radius: 22px; background: var(--hair); display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; padding: 11px 11px 12px; text-align: left; gap: 2px; position: relative; overflow: hidden; }
+.atile .ae { font-size: 26px; line-height: 1; margin-bottom: auto; padding-bottom: 10px; filter: drop-shadow(0 6px 8px rgba(0,0,0,.15)); }
 .atile b { font-size: 14px; line-height: 1.15; }
 .atile span:last-child { font-size: 11px; color: var(--ink-3); line-height: 1.2; }
 .atile[disabled] { opacity: .4; }

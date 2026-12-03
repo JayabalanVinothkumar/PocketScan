@@ -45,6 +45,11 @@ export const ICON = {
   check: I('<path d="m5.5 12.5 4 4 9-9"/>', 'stroke-width="2.2"'),
   sliders: I('<path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="17" r="2"/>'),
   layers: I('<path d="m12 4 8.5 4.5L12 13 3.5 8.5z"/><path d="m3.5 12.5 8.5 4.5 8.5-4.5"/>'),
+  search: I('<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/>'),
+  home: I('<path d="M4 11 12 4.5l8 6.5V19a1.5 1.5 0 0 1-1.5 1.5H15v-5.5H9v5.5H5.5A1.5 1.5 0 0 1 4 19z"/>'),
+  folder: I('<path d="M3.5 7.5A1.5 1.5 0 0 1 5 6h4.5l2 2H19a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z"/>'),
+  person: I('<circle cx="12" cy="8.5" r="3.5"/><path d="M5 19.5c1.2-3.3 3.8-5 7-5s5.8 1.7 7 5"/>'),
+  word: I('<path d="M7 3.5h7l4 4V19a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 6 19V5a1.5 1.5 0 0 1 1-1.5z"/><path d="m8.5 11 1.3 5 1.7-4 1.7 4 1.3-5"/>'),
   level: I('<path d="M3.5 12h17M6 8h12M6 16h12"/>'),
   left: I('<path d="M14.5 6 8.5 12l6 6"/>'), right: I('<path d="m9.5 6 6 6-6 6"/>'),
 

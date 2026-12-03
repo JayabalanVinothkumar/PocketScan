@@ -1,27 +1,38 @@
 // PocketScan Studio — boot + view orchestration.
+// Tabs: Home (CamScanner-style tools + Recents) · Files (month grid) · Tools · Me, plus the document view
+// (pager of page cards) that flies in from whichever tab you opened it from.
 import * as store from "./core/store.js";
 import { on } from "./core/bus.js";
 import { prefs } from "./core/prefs.js";
-import { clamp, reduced, plural } from "./core/util.js";
+import { clamp, reduced, plural, safeName } from "./core/util.js";
 import { addRaw, autoProcess, previewSource } from "./core/pipeline.js";
-import { h, toast, liveGlass } from "./ui/dom.js";
+import { importPdf, composeIdCard } from "./core/compose.js";
+import { makePdf } from "./core/pdf.js";
+import { h, toast, liveGlass, icon } from "./ui/dom.js";
 import { createBackdrop } from "./gl/backdrop.js";
 import { createLens } from "./gl/lens.js";
 import { createHeader } from "./ui/header.js";
 import { createPager } from "./ui/pager.js";
 import { createGrid } from "./ui/grid.js";
 import { createActionBar } from "./ui/actionbar.js";
+import { createHome } from "./ui/home.js";
+import { createTabBar } from "./ui/tabbar.js";
+import { createToolsPage } from "./ui/tools.js";
+import { createMe } from "./ui/me.js";
 import { flock } from "./ui/transition.js";
 import { openEditor } from "./ui/editor.js";
 import { openCamera, cameraOpen, takeShots } from "./ui/camera.js";
 import { openAddMenu } from "./ui/addmenu.js";
-import { openDocSheet, openPageMenu, openDocMenu, rename } from "./ui/docsheet.js";
+import { openDocSheet, openPageMenu, rename } from "./ui/docsheet.js";
 import { openExport } from "./ui/exportsheet.js";
 import { openSettings } from "./ui/settings.js";
 import { openStats } from "./ui/stats.js";
+import { openExtractText, openToWord, openPdfTools, pickDocs, mergeFlow, openTips, openIdPhoto } from "./ui/convert.js";
 import { busy, idle, nextFrame, showError } from "./ui/status.js";
 import { confirmSheet } from "./ui/confirm.js";
-import { sheetOpen } from "./ui/sheet.js";
+import { openSheet, sheetOpen } from "./ui/sheet.js";
+import { spring, SPRINGS } from "./core/spring.js";
+import { shareFiles } from "./core/pdf.js";
 
 addEventListener("error", (e) => showError("Something went wrong", e.error || e.message));
 addEventListener("unhandledrejection", (e) => showError("Something went wrong", e.reason));
@@ -34,46 +45,83 @@ async function boot() {
   const lens = { pulse: (x, y) => { if (!reduced()) lensFx.pulse(x, y); } };
   liveGlass();
 
-  const docLayer = h("div", { id: "docLayer", style: { position: "absolute", inset: "0", transformOrigin: "50% 45%" } });
-  const gridLayer = h("div", { id: "gridLayer", style: { position: "absolute", inset: "0", visibility: "hidden", transformOrigin: "50% 40%" } });
-  app.append(gridLayer, docLayer);
+  const layer = (id, hidden = true) => h("div", { id, class: "layer", style: { position: "absolute", inset: "0", transformOrigin: "50% 45%", visibility: hidden ? "hidden" : "" } });
+  const L = { home: layer("homeLayer", false), files: layer("gridLayer"), tools: layer("toolsLayer"), me: layer("meLayer"), doc: layer("docLayer") };
+  app.append(L.home, L.files, L.tools, L.me, L.doc);
 
-  // hidden pickers: the iPhone camera (full resolution) and Photos
+  // ---------- hidden pickers ----------
   const camIn = h("input", { type: "file", accept: "image/*", capture: "environment", class: "hidden" });
+  const selfieIn = h("input", { type: "file", accept: "image/*", capture: "user", class: "hidden" });
   const picIn = h("input", { type: "file", accept: "image/*", multiple: true, class: "hidden" });
-  document.body.append(camIn, picIn);
-  let pickTarget = null;
-  const onFiles = (e) => { const f = [...e.target.files]; e.target.value = ""; if (!f.length) return; const extra = cameraOpen() ? takeShots() : []; ingest([...extra, ...f], pickTarget); };
-  camIn.addEventListener("change", onFiles); picIn.addEventListener("change", onFiles);
+  const fileIn = h("input", { type: "file", accept: "image/*,application/pdf,.pdf", multiple: true, class: "hidden" });
+  document.body.append(camIn, selfieIn, picIn, fileIn);
+  let pick = { mode: "doc", docId: null };
+  const onFiles = async (e) => {
+    const f = [...e.target.files]; e.target.value = ""; if (!f.length) return;
+    const extra = cameraOpen() ? takeShots() : [];
+    const all = [...extra, ...f];
+    if (pick.mode === "idcard") return idCardFrom(all);
+    if (pick.mode === "idphoto") return openIdPhoto(all[0], { onDone: (id) => enterDoc(id) });
+    const pdfs = all.filter((x) => x.type === "application/pdf" || /\.pdf$/i.test(x.name || "")), imgs = all.filter((x) => !pdfs.includes(x));
+    for (const p of pdfs) await importPdfFile(p);
+    if (imgs.length) ingest(imgs, pick.docId);
+  };
+  [camIn, selfieIn, picIn, fileIn].forEach((i) => i.addEventListener("change", onFiles));
 
-  let view = "doc", fl = null;
+  let view = "home", lastTab = "home", fl = null;
   const cur = () => pager.current();
 
   // ---------- actions ----------
   const A = {
     camera: (docId) => openCamera({ onDone: (blobs) => ingest(blobs, docId), onNative: () => A.nativeCamera(docId), onPhotos: () => A.photos(docId) }),
-    nativeCamera: (docId) => { pickTarget = docId; camIn.click(); },
-    photos: (docId) => { pickTarget = docId; picIn.click(); },
+    nativeCamera: (docId) => { pick = { mode: "doc", docId }; camIn.click(); },
+    photos: (docId) => { pick = { mode: "doc", docId }; picIn.click(); },
+    files: () => { pick = { mode: "doc", docId: null }; fileIn.click(); },
+    idcard: () => openCamera({ hint: "Front of the card, then the back", onDone: (blobs) => idCardFrom(blobs), onNative: () => { pick = { mode: "idcard" }; camIn.click(); }, onPhotos: () => { pick = { mode: "idcard" }; picIn.click(); } }),
+    idphoto: () => openSheet((body, s) => {
+      const b = (ic, t, fn) => h("button", { class: "btn wide", onclick: () => { fn(); s.close(); } }, icon(ic), t);
+      body.append(h("h2", {}, "ID photo"), h("div", { class: "muted" }, "Stand in front of a plain, light wall with even light. You'll frame the face next."),
+        h("div", { class: "actions" }, b("camera", "Take a selfie", () => { pick = { mode: "idphoto" }; selfieIn.click(); }), b("photo", "Choose from Photos", () => { pick = { mode: "idphoto" }; picIn.click(); })));
+    }),
     exportDoc: (docId) => openExport(docId, { onDone: (x, y) => { lens.pulse(x, y); backdrop.ripple(x, y); } }),
+    compress: (docId) => { prefs.quality = "small"; toast("Small quality selected"); A.exportDoc(docId); },
     rename: (docId) => rename(docId),
     details: (docId) => openDocSheet(docId, { onEditPage: openPage, onExport: A.exportDoc, onStats: openStats, onSettings: openSettings, onDeleted: afterDelete }),
     deleteDoc: async (docId) => {
       const d = store.doc(docId); if (!d) return;
       if (await confirmSheet({ title: "Delete this document?", text: `“${d.name}” and its ${plural(d.pages.length, "page")} will be removed from this phone.` })) { await store.deleteDoc(d); toast("Document deleted"); afterDelete(); }
     },
-    grid: () => toGrid(),
+    text: (docId) => openExtractText(docId),
+    word: (docId) => openToWord(docId),
+    pdfTools: (docId) => openPdfTools({ docId, onMerged: (id) => enterDoc(id), onSplit: () => {}, onCompress: A.compress, onExport: A.exportDoc }),
+    grid: () => (view === "doc" ? toGrid() : switchTab("files")),
+    home: () => (view === "doc" ? leaveDoc("home") : switchTab("home")),
     stats: openStats,
     settings: openSettings,
   };
-  function afterDelete() { header.set(cur(), 0); }
+  const withDoc = (title, fn) => async () => {
+    if (view === "doc" && cur()) return fn(cur().id);
+    if (!store.docs().length) return toast("Scan something first");
+    const ids = await pickDocs({ title }); if (ids?.[0]) fn(ids[0]);
+  };
+  const onTool = (id) => ({
+    scan: () => A.camera(null), camera: () => A.nativeCamera(null), images: () => A.photos(null), files: A.files,
+    idcard: A.idcard, idphoto: A.idphoto, all: () => switchTab("tools"),
+    text: withDoc("Extract text from…", A.text), word: withDoc("Convert to Word…", A.word),
+    topdf: withDoc("Export which document?", A.exportDoc), tojpg: withDoc("Export which document?", A.exportDoc), compress: withDoc("Compress which document?", A.compress),
+    pdf: () => A.pdfTools(view === "doc" ? cur()?.id : null),
+    merge: async () => { if (store.docs().length < 2) return toast("You need at least two documents"); const ids = await pickDocs({ title: "Merge which documents?", multi: true, min: 2 }); if (ids) mergeFlow(ids, (nid) => enterDoc(nid)); },
+    split: () => A.pdfTools(view === "doc" ? cur()?.id : null),
+    stats: openStats, settings: openSettings,
+  })[id]?.();
+  function afterDelete() { header.set(cur(), 0); if (view === "doc" && !store.docs().length) leaveDoc(); }
 
   async function ingest(blobs, docId) {
     if (!blobs.length) return;
-    if (view === "grid") await toDoc(null);
     try {
       busy(blobs.length === 1 ? "Saving photo" : `Saving ${blobs.length} photos`); await nextFrame();
       const { doc, pages } = await addRaw(blobs, docId && store.doc(docId) ? docId : null);
-      pager.show(doc.id);
+      await enterDoc(doc.id);
       if (pages.length === 1) {
         busy("Finding the page"); await nextFrame();
         const prev = await previewSource(doc, pages[0]);
@@ -86,6 +134,19 @@ async function boot() {
       lens.pulse(innerWidth / 2, innerHeight * 0.6); backdrop.ripple(innerWidth / 2, innerHeight * 0.6);
       toast("Tap any page to fine-tune it");
     } catch (e) { showError("Couldn't process the photo", e); }
+  }
+  async function importPdfFile(file) {
+    try { busy("Opening PDF"); await nextFrame();
+      const d = await importPdf(file, (i, n) => busy(`Importing page ${i} of ${n}`));
+      idle(`${plural(d.pages.length, "page")} imported`); await enterDoc(d.id);
+    } catch (e) { showError("Couldn't open that PDF", e); }
+  }
+  async function idCardFrom(blobs) {
+    if (!blobs.length) return;
+    try { busy(blobs.length > 1 ? "Placing front and back" : "Placing the card"); await nextFrame();
+      const d = await composeIdCard(blobs, (i) => busy(i ? "Back of the card" : "Front of the card"));
+      idle("ID card ready"); await enterDoc(d.id); lens.pulse(innerWidth / 2, innerHeight / 2);
+    } catch (e) { showError("Couldn't make the ID card page", e); }
   }
 
   async function openPage(docId, pageId, heroFrom = null) {
@@ -105,23 +166,31 @@ async function boot() {
   }
 
   // ---------- views ----------
-  const header = createHeader(docLayer, {
-    onGrid: (e) => toGrid(),
+  const home = createHome(L.home, {
+    onTool, onOpen: (id, t) => enterDoc(id, t), onShare: (id) => A.exportDoc(id), onWord: (id) => A.word(id),
+    onViewAll: () => switchTab("files"), onSettings: openSettings, onScan: () => A.camera(null),
+    onSelection: (ids) => { selection = ids; tabbar.selection(ids.length); },
+  });
+  let selection = [];
+  createToolsPage(L.tools, { onTool });
+  const me = createMe(L.me, { onSettings: openSettings, onStats: openStats, onHelp: openTips });
+  const header = createHeader(L.doc, {
+    onGrid: () => leaveDoc(),
     onTitle: () => (cur() ? rename(cur().id) : A.camera(null)),
     onGauge: () => (cur() ? A.details(cur().id) : openStats()),
   });
+  let pinch0 = null;
   const docPinch = {
     pinchStart: (c) => { if (view !== "doc" || fl || !store.docs().length) return; pinch0 = c; fl = beginToGrid(c); },
     pinchMove: ({ scale }) => { if (fl && view === "doc") fl.set(clamp((1 - scale) / 0.45, 0, 1.15)); },
-    pinchEnd: () => { if (!fl || view !== "doc") return; if (fl.progress > 0.3) toGrid(pinch0, 2); else fl.finish(0).then(() => { fl = null; grid.hide(); }); },
+    pinchEnd: () => { if (!fl || view !== "doc") return; if (fl.progress > 0.3) toGrid(pinch0, 2); else fl.finish(0).then(() => { fl = null; grid.hide(); L.files.style.visibility = "hidden"; }); },
   };
   const gridPinch = {
-    pinchStart: (c) => { if (view !== "grid" || fl) return; pinch0 = c; fl = beginToDoc(null, c); },
-    pinchMove: ({ scale }) => { if (fl && view === "grid") fl.set(clamp(1 - (scale - 1) / 0.6, -0.15, 1)); },
-    pinchEnd: () => { if (!fl || view !== "grid") return; if (fl.progress < 0.7) toDoc(null, pinch0, -2); else fl.finish(1).then(() => (fl = null)); },
+    pinchStart: (c) => { if (view !== "files" || fl || !cur()) return; pinch0 = c; fl = beginToDoc(null, c); },
+    pinchMove: ({ scale }) => { if (fl && view === "files") fl.set(clamp(1 - (scale - 1) / 0.6, -0.15, 1)); },
+    pinchEnd: () => { if (!fl || view !== "files") return; if (fl.progress < 0.7) toDoc(null, pinch0, -2); else fl.finish(1).then(() => (fl = null)); },
   };
-  let pinch0 = null;
-  const pager = createPager(docLayer, {
+  const pager = createPager(L.doc, {
     onChange: (d, dir) => { header.set(d, dir); if (d) prefs.lastDoc = d.id; backdrop.setWarmth(d ? Math.min(1, d.pages.length / 8) : 0); },
     onOpenPage: (docId, pageId, shot) => openPage(docId, pageId, shot),
     onPageMenu: (docId, pageId) => openPageMenu(docId, pageId, { onEditPage: (a, b) => openPage(a, b, pager.shotFor(b)), onDeleted: afterDelete }),
@@ -129,62 +198,117 @@ async function boot() {
     onScan: () => A.camera(null),
     pinch: docPinch,
   });
-  createActionBar(docLayer, { onPlus: () => openAddMenu(cur()?.id, A), onScan: () => A.camera(null), onPhotos: () => A.photos(null) });
-  const grid = createGrid(gridLayer, { onOpen: (id, t) => toDoc(id, centre(t)), onBack: () => toDoc(null), onSettings: openSettings, onScan: () => toDoc(null).then(() => A.camera(null)), pinch: gridPinch });
+  createActionBar(L.doc, { onPlus: () => openAddMenu(cur()?.id, A), onScan: () => A.camera(null), onPhotos: () => A.photos(null) });
+  const grid = createGrid(L.files, { onOpen: (id, t) => enterDoc(id, t, centre(t)), onBack: null, onSettings: openSettings, onScan: () => A.camera(null), pinch: gridPinch });
+  const tabbar = createTabBar(document.body, {
+    onTab: (t) => switchTab(t),
+    onScan: () => A.camera(null),
+    onBatch: async (k) => {
+      const ids = selection.slice();
+      if (k === "done") return home.clearSelection();
+      if (k === "merge") return mergeFlow(ids, (nid) => { home.clearSelection(); enterDoc(nid); });
+      if (k === "delete") {
+        if (!(await confirmSheet({ title: `Delete ${plural(ids.length, "document")}?`, text: "They'll be removed from this phone." }))) return;
+        for (const id of ids) { const d = store.doc(id); if (d) await store.deleteDoc(d); }
+        home.clearSelection(); toast(`${plural(ids.length, "document")} deleted`); return;
+      }
+      if (k === "share") {
+        try {
+          const files = [];
+          for (let i = 0; i < ids.length; i++) { const d = store.doc(ids[i]); if (!d) continue; busy(`Building PDF ${i + 1} of ${ids.length}`); await nextFrame(); files.push(new File([await makePdf(d, prefs.pageSize, prefs.quality)], safeName(d.name) + ".pdf", { type: "application/pdf" })); }
+          idle(`${plural(files.length, "PDF")} ready`);
+          openSheet((body, s) => body.append(h("h2", {}, `${plural(files.length, "PDF")} ready`), h("div", { class: "actions" }, h("button", { class: "btn primary wide", onclick: () => { shareFiles(files, "Scans"); s.close(); } }, icon("share"), "Share or Save to Files"))));
+        } catch (e) { showError("Couldn't build the PDFs", e); }
+      }
+    },
+  });
+  tabbar.active("home");
   const centre = (el) => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
 
-  function pairsFor(d) {
-    const a = d && pager.coverShot(), b = d && grid.tileFor(d.id);
-    const pairs = a && b ? [{ a, b }] : [];
-    return { pairs, cascade: grid.visibleTiles().filter((t) => t !== b) };
+  function switchTab(to) {
+    if (view === "doc") return leaveDoc(to);
+    if (to === view) { const sc = L[to].querySelector(".scroll"); if (sc) sc.scrollTo({ top: 0, behavior: "smooth" }); return; }
+    const from = L[view], target = L[to];
+    if (to === "files") grid.prepare(cur()?.id);
+    if (to === "me") me.render();
+    if (view === "home" && selection.length) home.clearSelection();
+    target.style.visibility = ""; target.style.opacity = "0";
+    spring({ from: { k: 0 }, to: { k: 1 }, config: SPRINGS.snappy, onUpdate: ({ k }) => {
+      target.style.opacity = String(Math.min(1, k)); target.style.transform = `scale(${0.985 + 0.015 * k})`;
+      from.style.opacity = String(Math.max(0, 1 - k * 1.4)); } }).promise.then(() => {
+      from.style.visibility = "hidden"; from.style.opacity = ""; target.style.opacity = ""; target.style.transform = "";
+      if (to !== "files") grid.hide();
+    });
+    view = lastTab = to; tabbar.active(to);
   }
+  function tileIn(tab, id) { return id ? (tab === "home" ? home.tileFor(id) : tab === "files" ? grid.tileFor(id) : null) : null; }
+  async function enterDoc(id, fromTile = null, origin = null) {
+    if (view === "doc") { pager.show(id); return; }
+    const fromLayer = L[view]; lastTab = view;
+    pager.show(id);
+    L.doc.style.visibility = "";
+    const a = pager.coverShot(), b = fromTile || tileIn(view, id);
+    const f = flock({ pairs: a && b ? [{ a, b }] : [], threadLayer: L.doc, gridLayer: fromLayer, origin: origin || (b ? centre(b) : null) });
+    f.set(1);
+    view = "doc"; tabbar.show(false); if (selection.length) home.clearSelection();
+    await f.finish(0);
+    if (lastTab === "files") grid.hide();
+  }
+  async function leaveDoc(to = lastTab || "home") {
+    if (view !== "doc") return switchTab(to);
+    const toLayer = L[to];
+    if (to === "files") grid.prepare(cur()?.id);
+    if (to === "home") home.render();
+    if (to === "me") me.render();
+    toLayer.style.visibility = "";
+    const a = pager.coverShot(), b = tileIn(to, cur()?.id);
+    const f = flock({ pairs: a && b ? [{ a, b }] : [], threadLayer: L.doc, gridLayer: toLayer, origin: b ? centre(b) : { x: 40, y: 80 } });
+    view = lastTab = to; tabbar.show(true); tabbar.active(to);
+    await f.finish(1);
+  }
+  // pinch in the document → Files grid (scrubbable), pinch out in Files → back into the document
   function beginToGrid(origin) {
-    grid.prepare(cur()?.id);
-    gridLayer.style.visibility = "";
-    return flock({ ...pairsFor(cur()), threadLayer: docLayer, gridLayer, origin });
+    grid.prepare(cur()?.id); L.files.style.visibility = "";
+    const a = pager.coverShot(), b = cur() && grid.tileFor(cur().id);
+    return flock({ pairs: a && b ? [{ a, b }] : [], threadLayer: L.doc, gridLayer: L.files, cascade: grid.visibleTiles().filter((t) => t !== b), origin });
   }
   async function toGrid(origin, velocity = 0) {
-    if (view !== "doc") return;
-    if (!store.docs().length) return toast("Scan something first — it will show up here");
-    view = "grid";
+    if (view !== "doc") return switchTab("files");
     fl = fl || beginToGrid(origin);
+    view = lastTab = "files"; tabbar.show(true); tabbar.active("files");
     lens.pulse(origin?.x ?? 40, origin?.y ?? 80); backdrop.ripple(origin?.x ?? 40, origin?.y ?? 80);
     await fl.finish(1, velocity); fl = null;
   }
   function beginToDoc(docId, origin) {
     if (docId && docId !== cur()?.id) pager.show(docId);
-    docLayer.style.visibility = "";
-    const f = flock({ ...pairsFor(cur()), threadLayer: docLayer, gridLayer, origin });
-    f.set(1);
-    return f;
+    L.doc.style.visibility = "";
+    const a = pager.coverShot(), b = cur() && grid.tileFor(cur().id);
+    const f = flock({ pairs: a && b ? [{ a, b }] : [], threadLayer: L.doc, gridLayer: L.files, cascade: grid.visibleTiles().filter((t) => t !== b), origin });
+    f.set(1); return f;
   }
   async function toDoc(docId, origin, velocity = 0) {
-    if (view !== "grid") return;
-    view = "doc";
+    if (view !== "files") return;
     fl = fl || beginToDoc(docId, origin);
-    lens.pulse(origin?.x ?? 40, origin?.y ?? 80); backdrop.ripple(origin?.x ?? innerWidth / 2, origin?.y ?? innerHeight / 2);
+    view = "doc"; lastTab = "files"; tabbar.show(false);
+    lens.pulse(origin?.x ?? 40, origin?.y ?? 80);
     await fl.finish(0, velocity); fl = null;
     grid.hide();
   }
 
-  // keep the header in step with edits to the open document
   on("docs", ({ id }) => { if (id === cur()?.id) { header.refresh(cur()); backdrop.setWarmth(Math.min(1, cur().pages.length / 8)); } });
-  // a tap on empty paper sends a soft ripple through the backdrop
-  app.addEventListener("pointerdown", (e) => { if (!e.target.closest("button,.scard,.tile,input,textarea,.glass,a")) backdrop.ripple(e.clientX, e.clientY); }, { passive: true });
+  app.addEventListener("pointerdown", (e) => { if (!e.target.closest("button,.scard,.tile,input,textarea,.glass,a,.rrow")) backdrop.ripple(e.clientX, e.clientY); }, { passive: true });
 
-  // start on the document you had open last
   const last = prefs.lastDoc && store.doc(prefs.lastDoc);
   if (last) pager.show(last.id); else header.set(cur(), 0);
-  backdrop.setWarmth(cur() ? Math.min(1, cur().pages.length / 8) : 0);
+  backdrop.setWarmth(Math.min(1, store.pageCount() / 30));
 
-  // crash recovery: iOS restarted the app mid-scan → memory saver on, the photo is safe
   if (prefs.busy) {
     prefs.busy = false;
     if (!prefs.lowMem) prefs.lowMem = true;
-    showError("PocketScan restarted while scanning", "Your iPhone ran short of memory, so memory-saver mode is now on (Settings). Your photo was kept — tap the page that says “Tap to finish”.");
+    showError("PocketScan restarted while scanning", "Your iPhone ran short of memory, so memory-saver mode is now on (Settings). Your photo was kept — open the document and tap the page that says “Tap to finish”.");
   }
   try { navigator.storage?.persist?.(); } catch { }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js").catch(() => { });
-  window.__ps = { store, pager, grid, toGrid, toDoc, openPage, A, sheetOpen };   // test hook
+  window.__ps = { store, pager, grid, home, enterDoc, leaveDoc, switchTab, openPage, A, onTool, sheetOpen, get view() { return view; } };   // test hook
 }
 boot();
