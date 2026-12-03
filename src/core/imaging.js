@@ -281,75 +281,131 @@ export function applyFilter(id, filter, adj) {
   if ((adj.s || 0) > 0) sharpenY(id, adj.s / 100 * 1.3);
   return id;
 }
-// Straighten: measures the slope of the text lines in a grid of tiles (projection profiles on a
-// binarised low-res copy), builds a smooth slope field and shifts every column vertically so the lines
-// run level. Fixes overall tilt and gentle waves from bent or crumpled paper; pages without text are untouched.
-export function lineField(id) {
-  const c = imageDataToCanvas(id), sm = scaleCanvas(c, 640); if (sm !== c) free(c);
+// Straighten (page dewarp): finds every text line and table rule, traces its centre line, and fits ONE smooth
+// model of how the whole sheet is bent: a vertical displacement D(x, y) = Σ a_ij·x^i·y^j (cubic across, quadratic
+// down) under which every traced line becomes perfectly level. The page is then resampled through D. Because the
+// model is global, short lines are guided by the rest of the page and nothing gets tile seams or local wobbles.
+// Pages with too few lines, or where the model would not clearly help, are left untouched.
+const DW_TERMS = [[1, 0], [2, 0], [3, 0], [1, 1], [2, 1], [3, 1], [1, 2], [2, 2]];
+export function pageModel(id) {
+  const c = imageDataToCanvas(id), sm = scaleCanvas(c, 1000); if (sm !== c) free(c);
   const sid = ctx2(sm).getImageData(0, 0, sm.width, sm.height); free(sm);
   applyFilter(sid, "bw", {});
-  const w = sid.width, h = sid.height, d = sid.data;
-  const NX = 4, NY = Math.max(4, Math.min(10, Math.round(h / 90)));
-  const tw = w / NX, th = h / NY, pts = Array.from({ length: NX * NY }, () => []);
-  const mx = Math.round(w * 0.02), my = Math.round(h * 0.02);
-  for (let y = my; y < h - my; y++) for (let x = mx; x < w - mx; x++) if (d[(y * w + x) * 4] < 128) {
-    const tx = Math.min(NX - 1, (x / tw) | 0), ty = Math.min(NY - 1, (y / th) | 0);
-    pts[ty * NX + tx].push(x - (tx + 0.5) * tw, y - (ty + 0.5) * th);
+  const w = sid.width, h = sid.height, d = sid.data, N = w * h;
+  const ink = new Uint8Array(N);
+  const mx = Math.round(w * 0.03), my = Math.round(h * 0.02);
+  for (let y = my; y < h - my; y++) for (let x = mx; x < w - mx; x++) ink[y * w + x] = d[(y * w + x) * 4] < 128 ? 1 : 0;
+  // smear horizontally so the letters and words of one line join into one blob (table columns stay apart)
+  const R = Math.max(5, Math.round(w / 90)), sm2 = new Uint8Array(N);
+  for (let y = 0; y < h; y++) { let run = -1e9; for (let x = 0; x < w; x++) { if (ink[y * w + x]) run = x; if (x - run <= R) sm2[y * w + x] = 1; }
+    run = 1e9; for (let x = w - 1; x >= 0; x--) { if (ink[y * w + x]) run = x; if (run - x <= R) sm2[y * w + x] = 1; } }
+  const lab = new Int32Array(N), stack = new Int32Array(N), lines = [];
+  let next = 0;
+  for (let i = 0; i < N; i++) {
+    if (!sm2[i] || lab[i]) continue;
+    let sp = 0; stack[sp++] = i; lab[i] = ++next;
+    let x0 = w, x1 = 0, y0 = h, y1 = 0, n = 0;
+    while (sp) { const p = stack[--sp], x = p % w, y = (p / w) | 0; n++;
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      if (x > 0 && sm2[p - 1] && !lab[p - 1]) { lab[p - 1] = next; stack[sp++] = p - 1; }
+      if (x < w - 1 && sm2[p + 1] && !lab[p + 1]) { lab[p + 1] = next; stack[sp++] = p + 1; }
+      if (y > 0 && sm2[p - w] && !lab[p - w]) { lab[p - w] = next; stack[sp++] = p - w; }
+      if (y < h - 1 && sm2[p + w] && !lab[p + w]) { lab[p + w] = next; stack[sp++] = p + w; } }
+    const bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+    if (bw < w * 0.06 || bh < 3 || bh > h * 0.06 || bw < bh * 4) continue;      // keep line-shaped blobs only
+    // trace the centre line: mean y of the real ink per column strip
+    const step = Math.max(4, Math.round(w / 160)), pts = [];
+    for (let x = x0; x <= x1 - step + 1; x += step) {
+      let sy = 0, cnt = 0;
+      for (let yy = y0; yy <= y1; yy++) for (let xx = x; xx < x + step; xx++) { const q = yy * w + xx; if (lab[q] === next && ink[q]) { sy += yy; cnt++; } }
+      if (cnt >= 2) pts.push(x + step / 2, sy / cnt);
+    }
+    if (pts.length >= 8) lines.push(pts);
   }
-  const L = Math.ceil(th * 2 + tw) + 8;
-  const score = (P, a) => { const s = Math.sin(a), co = Math.cos(a), hist = new Float32Array(L), off = L / 2;
-    for (let i = 0; i < P.length; i += 2) hist[(P[i + 1] * co - P[i] * s + off) | 0]++;
-    let q = 0; for (let i = 0; i < L; i++) q += hist[i] * hist[i]; return q; };
-  const ang = new Float32Array(NX * NY), wt = new Float32Array(NX * NY);
-  for (let t = 0; t < NX * NY; t++) {
-    const P = pts[t]; if (P.length < 240) continue;
-    let best = 0, bs = -1, sum = 0, n = 0;
-    for (let a = -8; a <= 8.001; a += 0.5) { const v = score(P, a * Math.PI / 180); sum += v; n++; if (v > bs) { bs = v; best = a; } }
-    for (let a = best - 0.45; a <= best + 0.451; a += 0.1) { const v = score(P, a * Math.PI / 180); if (v > bs) { bs = v; best = a; } }
-    const conf = bs / (sum / n);
-    if (conf > 1.25 && Math.abs(best) < 7.9) { ang[t] = best; wt[t] = Math.min(1, (conf - 1.25) / 0.75); }
+  pageModel.last = { lines: lines.length };
+  if (lines.length < 6) return null;
+  const T = DW_TERMS.length, nx = (x) => (x - w / 2) / (w / 2), ny = (y) => (y - h / 2) / (h / 2);
+  const basis = (x, y) => { const X = nx(x), Y = ny(y); return DW_TERMS.map(([i, j]) => X ** i * Y ** j); };
+  // per line: centre the targets and features (eliminates each line's own height), then least squares
+  let use = lines.map((pts) => pts.map(() => true));
+  let coef = null, rmsBefore = 0, rmsAfter = 0;
+  for (let iter = 0; iter < 3; iter++) {
+    const A = Array.from({ length: T }, () => new Float64Array(T)), B = new Float64Array(T);
+    let sb = 0, nb = 0;
+    lines.forEach((pts, k) => {
+      const idx = []; for (let i = 0; i < pts.length; i += 2) if (use[k][i / 2]) idx.push(i);
+      if (idx.length < 6) return;
+      const wgt = 1 / Math.sqrt(idx.length);
+      const F = idx.map((i) => basis(pts[i], pts[i + 1])), Yv = idx.map((i) => pts[i + 1]);
+      const mF = new Float64Array(T), mY = Yv.reduce((a, v) => a + v, 0) / Yv.length;
+      F.forEach((f) => f.forEach((v, t) => (mF[t] += v / F.length)));
+      F.forEach((f, r) => { const fy = -(Yv[r] - mY) / (h / 2); sb += fy * fy; nb++;
+        for (let t = 0; t < T; t++) { const ft = f[t] - mF[t]; B[t] += wgt * ft * fy; for (let u = 0; u < T; u++) A[t][u] += wgt * ft * (f[u] - mF[u]); } });
+    });
+    for (let t = 0; t < T; t++) A[t][t] += 1e-3;                                  // gentle ridge keeps the model tame
+    coef = solve(A, B); if (!coef) return null;
+    rmsBefore = Math.sqrt(sb / Math.max(1, nb));
+    // residuals → drop outliers (stray marks, slanted handwriting) and refit
+    const res = []; lines.forEach((pts, k) => {
+      const idx = []; for (let i = 0; i < pts.length; i += 2) if (use[k][i / 2]) idx.push(i);
+      if (idx.length < 6) return;
+      const v = idx.map((i) => (pts[i + 1] - h / 2) / (h / 2) + basis(pts[i], pts[i + 1]).reduce((a, f, t) => a + f * coef[t], 0));
+      const m = v.reduce((a, x) => a + x, 0) / v.length;
+      idx.forEach((i, r) => res.push([k, i / 2, v[r] - m]));
+    });
+    const sd = Math.sqrt(res.reduce((a, r) => a + r[2] * r[2], 0) / Math.max(1, res.length));
+    rmsAfter = sd;
+    res.forEach(([k, j, r]) => { if (Math.abs(r) > 2.5 * sd + 1e-4) use[k][j] = false; });
   }
-  let tot = 0; for (let t = 0; t < wt.length; t++) tot += wt[t];
-  if (tot < 2) return null;
-  // fill and smooth: each tile takes a distance-weighted mix of the confident tiles
-  const sl = new Float32Array(NX * NY);
-  for (let t = 0; t < NX * NY; t++) {
-    const tx = t % NX, ty = (t / NX) | 0; let a = 0, s = 0;
-    for (let u = 0; u < NX * NY; u++) { if (!wt[u]) continue; const dx = (u % NX) - tx, dy = ((u / NX) | 0) - ty, f = wt[u] / (1 + 2.5 * (dx * dx + dy * dy)); a += ang[u] * f; s += f; }
-    sl[t] = Math.tan((a / s) * Math.PI / 180);
-  }
-  let mxs = 0; for (const v of sl) mxs = Math.max(mxs, Math.abs(v));
-  if (mxs < Math.tan(0.15 * Math.PI / 180)) return null;     // already level
-  return { NX, NY, sl };
+  // the model is trusted only where there was text; outside that box it is held constant (no wild corners)
+  let bx0 = 1, bx1 = -1, by0 = 1, by1 = -1;
+  lines.forEach((pts) => { for (let i = 0; i < pts.length; i += 2) { const X = nx(pts[i]), Y = ny(pts[i + 1]); if (X < bx0) bx0 = X; if (X > bx1) bx1 = X; if (Y < by0) by0 = Y; if (Y > by1) by1 = Y; } });
+  const box = [bx0, bx1, by0, by1];
+  // keep it only when it clearly helps and stays physically plausible
+  let maxD = 0; for (let gy = 0; gy <= 1; gy += 0.1) for (let gx = 0; gx <= 1; gx += 0.1) { const v = dwEval(coef, box, -1 + 2 * gx, -1 + 2 * gy); maxD = Math.max(maxD, Math.abs(v)); }
+  pageModel.last = { lines: lines.length, rmsBefore, rmsAfter, maxD };
+  if (maxD < 0.0015 || maxD > 0.22 || rmsAfter > rmsBefore * 0.8) return null;
+  return { coef, box, lines: lines.length };
 }
-export function straighten(id, field = lineField(id)) {
-  if (!field) return id;
-  const { width: w, height: h, data: d } = id, { NX, NY, sl } = field;
-  // vertical displacement D(x, y) = integral of the slope along x from the page centre, on a coarse grid
-  const GX = 48, GY = 48, D = new Float32Array(GX * GY), tw = w / NX, th = h / NY, step = w / (GX - 1), ci = Math.floor((GX - 1) / 2);
-  const g = (i, j) => sl[Math.min(NY - 1, j) * NX + Math.min(NX - 1, i)];
-  const slope = (x, y) => { const fx = clamp(x / tw - 0.5, 0, NX - 1.001), fy = clamp(y / th - 0.5, 0, NY - 1.001), x0 = fx | 0, y0 = fy | 0, ax = fx - x0, ay = fy - y0;
-    return (g(x0, y0) * (1 - ax) + g(x0 + 1, y0) * ax) * (1 - ay) + (g(x0, y0 + 1) * (1 - ax) + g(x0 + 1, y0 + 1) * ax) * ay; };
-  for (let j = 0; j < GY; j++) {
-    const y = (j / (GY - 1)) * h, row = new Float32Array(GX);
-    for (let i = 0; i < GX; i++) row[i] = slope(i * step, y);
-    let acc = 0; for (let i = ci + 1; i < GX; i++) { acc += (row[i - 1] + row[i]) / 2 * step; D[j * GX + i] = acc; }
-    acc = 0; for (let i = ci - 1; i >= 0; i--) { acc -= (row[i + 1] + row[i]) / 2 * step; D[j * GX + i] = acc; }
+function dwEval(coef, box, X, Y) {
+  X = X < box[0] ? box[0] : X > box[1] ? box[1] : X; Y = Y < box[2] ? box[2] : Y > box[3] ? box[3] : Y;
+  let v = 0; for (let t = 0; t < DW_TERMS.length; t++) v += coef[t] * X ** DW_TERMS[t][0] * Y ** DW_TERMS[t][1];
+  return v;
+}
+function solve(A, B) {
+  const n = B.length, M = A.map((r, i) => [...r, B[i]]);
+  for (let c = 0; c < n; c++) {
+    let p = c; for (let r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r;
+    if (Math.abs(M[p][c]) < 1e-12) return null; [M[c], M[p]] = [M[p], M[c]];
+    for (let r = 0; r < n; r++) if (r !== c) { const f = M[r][c] / M[c][c]; for (let k = c; k <= n; k++) M[r][k] -= f * M[c][k]; }
   }
-  const src = new Uint8ClampedArray(d), W4 = w * 4, colD = new Float32Array(w);
+  return M.map((r, i) => r[n] / r[i]);
+}
+export function straighten(id, model = pageModel(id)) {
+  if (!model) return id;
+  const { width: w, height: h, data: d } = id, { coef, box } = model;
+  // D in normalised units (fraction of half the height); output row Y samples source row y with y + D(x, y) = Y
+  const Dn = (X, Y) => dwEval(coef, box, X, Y);
+  const GX = 64, GY = 64, S = new Float32Array(GX * GY);
+  for (let j = 0; j < GY; j++) for (let i = 0; i < GX; i++) {
+    const X = (i / (GX - 1)) * 2 - 1, Yo = (j / (GY - 1)) * 2 - 1;
+    let Ys = Yo; for (let k = 0; k < 4; k++) Ys = Yo - Dn(X, Ys);                  // invert by fixed-point iteration
+    S[j * GX + i] = (Ys - Yo) * (h / 2);                                          // source offset in pixels
+  }
+  const src = new Uint8ClampedArray(d), W4 = w * 4, off = new Float32Array(w);
   for (let y = 0; y < h; y++) {
-    const fy = (y / h) * (GY - 1), j0 = Math.min(GY - 2, fy | 0), ay = fy - j0;
-    for (let x = 0; x < w; x++) { const fx = (x / w) * (GX - 1), i0 = Math.min(GX - 2, fx | 0), ax = fx - i0;
-      colD[x] = (D[j0 * GX + i0] * (1 - ax) + D[j0 * GX + i0 + 1] * ax) * (1 - ay) + (D[(j0 + 1) * GX + i0] * (1 - ax) + D[(j0 + 1) * GX + i0 + 1] * ax) * ay; }
+    const fy = (y / Math.max(1, h - 1)) * (GY - 1), j0 = Math.min(GY - 2, fy | 0), ay = fy - j0;
+    for (let x = 0; x < w; x++) { const fx = (x / Math.max(1, w - 1)) * (GX - 1), i0 = Math.min(GX - 2, fx | 0), ax = fx - i0;
+      off[x] = (S[j0 * GX + i0] * (1 - ax) + S[j0 * GX + i0 + 1] * ax) * (1 - ay) + (S[(j0 + 1) * GX + i0] * (1 - ax) + S[(j0 + 1) * GX + i0 + 1] * ax) * ay; }
     for (let x = 0, o = y * W4; x < w; x++, o += 4) {
-      let sy = y + colD[x]; sy = sy < 0 ? 0 : sy > h - 1.001 ? h - 1.001 : sy;
+      let sy = y + off[x];
+      if (sy < 0 || sy > h - 1.001) { d[o] = d[o + 1] = d[o + 2] = 255; continue; }   // revealed margin = paper
       const y0 = sy | 0, f = sy - y0, a = y0 * W4 + x * 4, b = a + W4;
       d[o] = src[a] + (src[b] - src[a]) * f; d[o + 1] = src[a + 1] + (src[b + 1] - src[a + 1]) * f; d[o + 2] = src[a + 2] + (src[b + 2] - src[a + 2]) * f;
     }
   }
   return id;
 }
-
 export function rotateCanvas(c, rot) {
   rot = ((rot % 4) + 4) % 4; if (!rot) return c;
   const w = c.width, h = c.height, o = mkCanvas(rot % 2 ? h : w, rot % 2 ? w : h), x = o.getContext('2d');

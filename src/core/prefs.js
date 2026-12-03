@@ -16,4 +16,4 @@ export const prefs = {
 export const maxSide = () => (prefs.lowMem ? 2600 : 3264);
 export const PREV = 1400;     // preview source size
 export const PREVOUT = 1200;  // preview output size
-export const VERSION = "2.2.0";
+export const VERSION = "2.3.0";

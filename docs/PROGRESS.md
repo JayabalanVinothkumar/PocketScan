@@ -1,5 +1,9 @@
 # Progress
 
+## v2.3.0 — Whole-page dewarp (2026-12-03)
+- Replaced the tile-based straightening (2.2.0 could wobble) with a global page model: every text line and table rule is traced, one smooth bend model D(x,y) (cubic across, quadratic down) is fitted by robust least squares, and the page is resampled so all lines run level. Trusted only inside the text area; rejected when it wouldn't clearly help.
+- Real receipt: line wobble 5.5 → 3.8 px, slope 1.5° → 0.8° (the slanted name and totals now level). Synthetic bent page: slope 0.41° → 0.08°.
+
 ## v2.2.0 — Text-line straightening (2026-12-03)
 - **Straighten** (`lineField` + `straighten` in `src/core/imaging.js`): measures the slope of the text lines in a grid of tiles, builds a smooth slope field and shifts columns so lines run level. Fixes overall tilt and gentle waves from bent paper; level pages and pages without text are left untouched.
 - On by default for every mode; toggle per page with the new **Straighten** button in the editor's Enhance tools.
