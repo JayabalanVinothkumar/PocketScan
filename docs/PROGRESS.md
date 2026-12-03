@@ -1,5 +1,11 @@
 # Progress
 
+## v2.2.0 — Text-line straightening (2026-12-03)
+- **Straighten** (`lineField` + `straighten` in `src/core/imaging.js`): measures the slope of the text lines in a grid of tiles, builds a smooth slope field and shifts columns so lines run level. Fixes overall tilt and gentle waves from bent paper; level pages and pages without text are left untouched.
+- On by default for every mode; toggle per page with the new **Straighten** button in the editor's Enhance tools.
+- Real crumpled receipt: middle and lower text went from −0.8° to −0.1°.
+- **Edge clean-up fixed**: only solid, deep-black slivers touching the border are whitened; a text line cut by the page edge is no longer erased (it was in 2.1.0).
+
 ## v2.1.0 — CamScanner-grade cleanup (2026-12-03)
 - **Fold & crease removal** (`unfold` in `src/core/imaging.js`): a fine paper-shading map divides out narrow, mild shadows from folds and crumples; big dark objects (boxes, photos, redaction bars) are protected.
 - **Edge clean-up** (`cleanEdges`): dark background still visible along curled page edges is flood-filled from the border and painted white.

@@ -45,6 +45,7 @@ export const ICON = {
   check: I('<path d="m5.5 12.5 4 4 9-9"/>', 'stroke-width="2.2"'),
   sliders: I('<path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="17" r="2"/>'),
   layers: I('<path d="m12 4 8.5 4.5L12 13 3.5 8.5z"/><path d="m3.5 12.5 8.5 4.5 8.5-4.5"/>'),
+  level: I('<path d="M3.5 12h17M6 8h12M6 16h12"/>'),
   left: I('<path d="M14.5 6 8.5 12l6 6"/>'), right: I('<path d="m9.5 6 6 6-6 6"/>'),
 
 };

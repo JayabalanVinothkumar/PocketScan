@@ -208,18 +208,32 @@ export function cleanEdges(id) {
   const bs = Math.max(1, Math.round(Math.max(w, h) / 500)), sw = Math.ceil(w / bs), sh = Math.ceil(h / bs), M = sw * sh;
   const sum = new Float32Array(M), cnt = new Float32Array(M);
   for (let y = 0; y < h; y++) { const by = ((y / bs) | 0) * sw; for (let x = 0, i = y * w * 4; x < w; x++, i += 4) { const b = by + ((x / bs) | 0); sum[b] += .299 * d[i] + .587 * d[i + 1] + .114 * d[i + 2]; cnt[b]++; } }
-  const dark = new Uint8Array(M); for (let b = 0; b < M; b++) dark[b] = sum[b] / cnt[b] < 150 ? 1 : 0;
+  const dark = new Uint8Array(M); for (let b = 0; b < M; b++) dark[b] = sum[b] / cnt[b] < 140 ? 1 : 0;
   const bx = Math.max(2, Math.round(sw * 0.05)), by = Math.max(2, Math.round(sh * 0.05));
   const inBand = (x, y) => x < bx || y < by || x >= sw - bx || y >= sh - by;
-  const mask = new Uint8Array(M), st = [];
-  const seed = (x, y) => { const b = y * sw + x; if (dark[b] && !mask[b]) { mask[b] = 1; st.push(b); } };
-  for (let x = 0; x < sw; x++) { seed(x, 0); seed(x, sh - 1); }
-  for (let y = 0; y < sh; y++) { seed(0, y); seed(sw - 1, y); }
-  while (st.length) { const b = st.pop(), x = b % sw, y = (b / sw) | 0;
-    for (const [nx, ny] of [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]]) { if (nx < 0 || ny < 0 || nx >= sw || ny >= sh || !inBand(nx, ny)) continue; seed(nx, ny); } }
-  let any = 0; for (let b = 0; b < M; b++) any |= mask[b]; if (!any) return;
-  const grown = new Uint8Array(mask);                    // cover the soft fringe next to the shadow
-  for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) if (mask[y * sw + x]) for (let k = -2; k <= 2; k++) for (let j = -2; j <= 2; j++) { const nx = x + j, ny = y + k; if (nx >= 0 && ny >= 0 && nx < sw && ny < sh && inBand(nx, ny)) grown[ny * sw + nx] = 1; }
+  // Connected dark regions inside the edge band that touch the border. Only solid ones are background:
+  // a shadow sliver is almost all deep black; a line of text cut by the edge is mostly grey cells and must stay.
+  const lab = new Int32Array(M), keep = new Uint8Array(M);
+  let next = 0;
+  for (let s0 = 0; s0 < M; s0++) {
+    const x0 = s0 % sw, y0 = (s0 / sw) | 0;
+    if (!dark[s0] || lab[s0] || !inBand(x0, y0)) continue;
+    const comp = [s0]; lab[s0] = ++next;
+    let border = 0, deep = 0;
+    for (let k = 0; k < comp.length; k++) {
+      const b = comp[k], x = b % sw, y = (b / sw) | 0;
+      if (x === 0 || y === 0 || x === sw - 1 || y === sh - 1) border++;
+      if (sum[b] / cnt[b] < 90) deep++;
+      for (const [nx, ny] of [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]]) {
+        if (nx < 0 || ny < 0 || nx >= sw || ny >= sh || !inBand(nx, ny)) continue;
+        const nb = ny * sw + nx; if (dark[nb] && !lab[nb]) { lab[nb] = next; comp.push(nb); }
+      }
+    }
+    if (border >= 6 && deep / comp.length > 0.75) for (const b of comp) keep[b] = 1;   // solid shadow, not text
+  }
+  let any = 0; for (let b = 0; b < M; b++) any |= keep[b]; if (!any) return;
+  const grown = new Uint8Array(keep);                    // cover the soft fringe next to the shadow
+  for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) if (keep[y * sw + x]) for (let k = -1; k <= 1; k++) for (let j = -1; j <= 1; j++) { const nx = x + j, ny = y + k; if (nx >= 0 && ny >= 0 && nx < sw && ny < sh && inBand(nx, ny)) grown[ny * sw + nx] = 1; }
   for (let y = 0; y < h; y++) { const row = ((y / bs) | 0) * sw; for (let x = 0, i = y * w * 4; x < w; x++, i += 4) if (grown[row + ((x / bs) | 0)]) { d[i] = d[i + 1] = d[i + 2] = 255; } }
 }
 const smooth = (a, b, x) => { let t = (x - a) / (b - a); t = t < 0 ? 0 : t > 1 ? 1 : t; return t * t * (3 - 2 * t); };
@@ -267,11 +281,80 @@ export function applyFilter(id, filter, adj) {
   if ((adj.s || 0) > 0) sharpenY(id, adj.s / 100 * 1.3);
   return id;
 }
+// Straighten: measures the slope of the text lines in a grid of tiles (projection profiles on a
+// binarised low-res copy), builds a smooth slope field and shifts every column vertically so the lines
+// run level. Fixes overall tilt and gentle waves from bent or crumpled paper; pages without text are untouched.
+export function lineField(id) {
+  const c = imageDataToCanvas(id), sm = scaleCanvas(c, 640); if (sm !== c) free(c);
+  const sid = ctx2(sm).getImageData(0, 0, sm.width, sm.height); free(sm);
+  applyFilter(sid, "bw", {});
+  const w = sid.width, h = sid.height, d = sid.data;
+  const NX = 4, NY = Math.max(4, Math.min(10, Math.round(h / 90)));
+  const tw = w / NX, th = h / NY, pts = Array.from({ length: NX * NY }, () => []);
+  const mx = Math.round(w * 0.02), my = Math.round(h * 0.02);
+  for (let y = my; y < h - my; y++) for (let x = mx; x < w - mx; x++) if (d[(y * w + x) * 4] < 128) {
+    const tx = Math.min(NX - 1, (x / tw) | 0), ty = Math.min(NY - 1, (y / th) | 0);
+    pts[ty * NX + tx].push(x - (tx + 0.5) * tw, y - (ty + 0.5) * th);
+  }
+  const L = Math.ceil(th * 2 + tw) + 8;
+  const score = (P, a) => { const s = Math.sin(a), co = Math.cos(a), hist = new Float32Array(L), off = L / 2;
+    for (let i = 0; i < P.length; i += 2) hist[(P[i + 1] * co - P[i] * s + off) | 0]++;
+    let q = 0; for (let i = 0; i < L; i++) q += hist[i] * hist[i]; return q; };
+  const ang = new Float32Array(NX * NY), wt = new Float32Array(NX * NY);
+  for (let t = 0; t < NX * NY; t++) {
+    const P = pts[t]; if (P.length < 240) continue;
+    let best = 0, bs = -1, sum = 0, n = 0;
+    for (let a = -8; a <= 8.001; a += 0.5) { const v = score(P, a * Math.PI / 180); sum += v; n++; if (v > bs) { bs = v; best = a; } }
+    for (let a = best - 0.45; a <= best + 0.451; a += 0.1) { const v = score(P, a * Math.PI / 180); if (v > bs) { bs = v; best = a; } }
+    const conf = bs / (sum / n);
+    if (conf > 1.25 && Math.abs(best) < 7.9) { ang[t] = best; wt[t] = Math.min(1, (conf - 1.25) / 0.75); }
+  }
+  let tot = 0; for (let t = 0; t < wt.length; t++) tot += wt[t];
+  if (tot < 2) return null;
+  // fill and smooth: each tile takes a distance-weighted mix of the confident tiles
+  const sl = new Float32Array(NX * NY);
+  for (let t = 0; t < NX * NY; t++) {
+    const tx = t % NX, ty = (t / NX) | 0; let a = 0, s = 0;
+    for (let u = 0; u < NX * NY; u++) { if (!wt[u]) continue; const dx = (u % NX) - tx, dy = ((u / NX) | 0) - ty, f = wt[u] / (1 + 2.5 * (dx * dx + dy * dy)); a += ang[u] * f; s += f; }
+    sl[t] = Math.tan((a / s) * Math.PI / 180);
+  }
+  let mxs = 0; for (const v of sl) mxs = Math.max(mxs, Math.abs(v));
+  if (mxs < Math.tan(0.15 * Math.PI / 180)) return null;     // already level
+  return { NX, NY, sl };
+}
+export function straighten(id, field = lineField(id)) {
+  if (!field) return id;
+  const { width: w, height: h, data: d } = id, { NX, NY, sl } = field;
+  // vertical displacement D(x, y) = integral of the slope along x from the page centre, on a coarse grid
+  const GX = 48, GY = 48, D = new Float32Array(GX * GY), tw = w / NX, th = h / NY, step = w / (GX - 1), ci = Math.floor((GX - 1) / 2);
+  const g = (i, j) => sl[Math.min(NY - 1, j) * NX + Math.min(NX - 1, i)];
+  const slope = (x, y) => { const fx = clamp(x / tw - 0.5, 0, NX - 1.001), fy = clamp(y / th - 0.5, 0, NY - 1.001), x0 = fx | 0, y0 = fy | 0, ax = fx - x0, ay = fy - y0;
+    return (g(x0, y0) * (1 - ax) + g(x0 + 1, y0) * ax) * (1 - ay) + (g(x0, y0 + 1) * (1 - ax) + g(x0 + 1, y0 + 1) * ax) * ay; };
+  for (let j = 0; j < GY; j++) {
+    const y = (j / (GY - 1)) * h, row = new Float32Array(GX);
+    for (let i = 0; i < GX; i++) row[i] = slope(i * step, y);
+    let acc = 0; for (let i = ci + 1; i < GX; i++) { acc += (row[i - 1] + row[i]) / 2 * step; D[j * GX + i] = acc; }
+    acc = 0; for (let i = ci - 1; i >= 0; i--) { acc -= (row[i + 1] + row[i]) / 2 * step; D[j * GX + i] = acc; }
+  }
+  const src = new Uint8ClampedArray(d), W4 = w * 4, colD = new Float32Array(w);
+  for (let y = 0; y < h; y++) {
+    const fy = (y / h) * (GY - 1), j0 = Math.min(GY - 2, fy | 0), ay = fy - j0;
+    for (let x = 0; x < w; x++) { const fx = (x / w) * (GX - 1), i0 = Math.min(GX - 2, fx | 0), ax = fx - i0;
+      colD[x] = (D[j0 * GX + i0] * (1 - ax) + D[j0 * GX + i0 + 1] * ax) * (1 - ay) + (D[(j0 + 1) * GX + i0] * (1 - ax) + D[(j0 + 1) * GX + i0 + 1] * ax) * ay; }
+    for (let x = 0, o = y * W4; x < w; x++, o += 4) {
+      let sy = y + colD[x]; sy = sy < 0 ? 0 : sy > h - 1.001 ? h - 1.001 : sy;
+      const y0 = sy | 0, f = sy - y0, a = y0 * W4 + x * 4, b = a + W4;
+      d[o] = src[a] + (src[b] - src[a]) * f; d[o + 1] = src[a + 1] + (src[b + 1] - src[a + 1]) * f; d[o + 2] = src[a + 2] + (src[b + 2] - src[a + 2]) * f;
+    }
+  }
+  return id;
+}
+
 export function rotateCanvas(c, rot) {
   rot = ((rot % 4) + 4) % 4; if (!rot) return c;
   const w = c.width, h = c.height, o = mkCanvas(rot % 2 ? h : w, rot % 2 ? w : h), x = o.getContext('2d');
   x.translate(o.width / 2, o.height / 2); x.rotate(rot * Math.PI / 2); x.drawImage(c, -w / 2, -h / 2); return o;
 }
 export function imageDataToCanvas(id) { const c = mkCanvas(id.width, id.height); c.getContext('2d').putImageData(id, 0, 0); return c; }
-export function renderPage(src, page, maxOut) { const c = imageDataToCanvas(applyFilter(warp(src, page.quad, maxOut), page.filter, page.adj)); const r = rotateCanvas(c, page.rot); if (r !== c) free(c); return r; }
+export function renderPage(src, page, maxOut) { const wp = warp(src, page.quad, maxOut); if (page.straight !== false) straighten(wp); const c = imageDataToCanvas(applyFilter(wp, page.filter, page.adj)); const r = rotateCanvas(c, page.rot); if (r !== c) free(c); return r; }
 export function makeThumb(c) { const t = scaleCanvas(c, 360), u = t.toDataURL('image/jpeg', 0.72); if (t !== c) free(t); return u; }

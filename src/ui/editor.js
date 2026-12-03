@@ -6,7 +6,7 @@ import { h, icon, toast } from "./dom.js";
 import { openSheet } from "./sheet.js";
 import { spring, SPRINGS, pressable } from "../core/spring.js";
 import { MODES_LIST } from "./labels.js";
-import { detectQuad, warp, applyFilter, imageDataToCanvas, rotateCanvas, scaleCanvas, ctx2, free, clamp } from "../core/imaging.js";
+import { detectQuad, warp, straighten, applyFilter, imageDataToCanvas, rotateCanvas, scaleCanvas, ctx2, free, clamp } from "../core/imaging.js";
 import { prefs, PREVOUT } from "../core/prefs.js";
 import { finishPage } from "../core/pipeline.js";
 import * as store from "../core/store.js";
@@ -81,7 +81,7 @@ export function openEditor({ docId, page: original, prev, isNew = false, mode = 
     cropCv.addEventListener("pointerup", up); cropCv.addEventListener("pointercancel", up);
 
     // ---------- enhance ----------
-    function ensureWarp() { if (!warped) warped = warp(prev, quad, PREVOUT); return warped; }
+    function ensureWarp() { if (!warped) { warped = warp(prev, quad, PREVOUT); if (page.straight !== false) straighten(warped); } return warped; }
     let pending = false;
     const schedule = () => { if (pending) return; pending = true; requestAnimationFrame(() => { pending = false; renderPreview(); }); };
     function renderPreview() {
@@ -133,7 +133,8 @@ export function openEditor({ docId, page: original, prev, isNew = false, mode = 
       } else {
         const adjBtn = tb("sliders", "Adjust", () => { adj.classList.toggle("hidden"); adjBtn.classList.toggle("on", !adj.classList.contains("hidden")); requestAnimationFrame(fitPreview); }, !adj.classList.contains("hidden"));
         const allBtn = tb("layers", "All pages", () => { applyAll = !applyAll; allBtn.classList.toggle("on", applyAll); toast(applyAll ? "Mode and adjustments will apply to every page" : "Only this page"); }, applyAll);
-        tools.replaceChildren(tb("rotl", "Left", () => { page.rot = (page.rot + 3) % 4; renderPreview(); }), tb("rotr", "Right", () => { page.rot = (page.rot + 1) % 4; renderPreview(); }), adjBtn, allBtn);
+        const strBtn = tb("level", "Straighten", () => { page.straight = page.straight === false; strBtn.classList.toggle("on", page.straight !== false); warped = null; renderPreview(); toast(page.straight !== false ? "Text lines straightened" : "Straightening off"); }, page.straight !== false);
+        tools.replaceChildren(tb("rotl", "Left", () => { page.rot = (page.rot + 3) % 4; renderPreview(); }), tb("rotr", "Right", () => { page.rot = (page.rot + 1) % 4; renderPreview(); }), strBtn, adjBtn, allBtn);
         if (!chips.children.length || chips._q !== JSON.stringify(quad)) { buildChips(); chips._q = JSON.stringify(quad); }
         requestAnimationFrame(renderPreview);
       }
