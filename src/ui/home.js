@@ -10,26 +10,29 @@ import { plural } from "../core/util.js";
 
 const stamp = (t) => { const d = new Date(t); const p = (n) => String(n).padStart(2, "0"); return `${p(d.getDate())}.${p(d.getMonth() + 1)}.${String(d.getFullYear()).slice(2)} ${p(d.getHours())}:${p(d.getMinutes())}`; };
 
-export function createHome(root, { onTool, onOpen, onShare, onWord, onViewAll, onSettings, onScan, onSelection }) {
+export function createHome(root, { onTranslate, onTool, onOpen, onShare, onWord, onViewAll, onSettings, onScan, onSelection }) {
   const input = h("input", { type: "search", placeholder: "Search your scans", enterkeyhint: "search", "aria-label": "Search your scans", autocomplete: "off" });
   const clear = h("button", { class: "sclear hidden", "aria-label": "Clear search", onclick: () => { input.value = ""; input.dispatchEvent(new Event("input")); input.blur(); } }, icon("close"));
   const search = h("label", { class: "search glass" }, icon("search"), input, clear);
   const gear = h("button", { class: "glass glass-btn", "aria-label": "Settings", onclick: () => onSettings() }, icon("gear"));
   const tools = h("div", { class: "hgrid" }, ...TOOLS.slice(0, 8).map((t) => toolButton(t, onTool)));
+  const banner = h("button", { class: "trbanner glass card", onclick: () => onTranslate() }, h("span", { class: "tre" }, "🌐"),
+    h("div", { class: "grow" }, h("b", {}, "Scan & Translate"), h("span", {}, "German letter → English summary, to-dos & due dates")), h("span", { class: "chev" }, "›"));
+  pressable(banner, { scale: 0.98 });
   const listHead = h("div", { class: "rhead" }, h("h2", {}, "Recents"), h("button", { class: "viewall", onclick: () => onViewAll() }, "View all ›"));
   const list = h("div", { class: "rlist" });
-  const scroller = h("div", { class: "tabscroll scroll home" }, h("div", { class: "hbar" }, search, gear), tools, listHead, list);
+  const scroller = h("div", { class: "tabscroll scroll home" }, h("div", { class: "hbar" }, search, gear), tools, banner, listHead, list);
   const el = h("div", { class: "tabpage" }, scroller);
   root.append(el);
   pressable(gear);
 
   const sel = new Set();
   let q = "";
-  input.addEventListener("input", () => { q = input.value.trim().toLowerCase(); clear.classList.toggle("hidden", !q); tools.classList.toggle("hidden", !!q); render(); });
+  input.addEventListener("input", () => { q = input.value.trim().toLowerCase(); clear.classList.toggle("hidden", !q); tools.classList.toggle("hidden", !!q); banner.classList.toggle("hidden", !!q); render(); });
 
   function match(d) {
     if (!q) return true;
-    return d.name.toLowerCase().includes(q) || (d.notes || "").toLowerCase().includes(q) || d.pages.some((p) => p.ocr?.text?.toLowerCase().includes(q));
+    return d.name.toLowerCase().includes(q) || (d.notes || "").toLowerCase().includes(q) || (d.translation ? (d.translation.title + " " + d.translation.summary + " " + d.translation.pages.join(" ")).toLowerCase().includes(q) : false) || d.pages.some((p) => p.ocr?.text?.toLowerCase().includes(q));
   }
   function row(d, expanded) {
     const first = d.pages.find((p) => p.thumb) || d.pages[0];
@@ -39,7 +42,7 @@ export function createHome(root, { onTool, onOpen, onShare, onWord, onViewAll, o
     const snippet = hit ? (() => { const tx = hit.ocr.text, i = tx.toLowerCase().indexOf(q); return "…" + tx.slice(Math.max(0, i - 24), i + q.length + 30).replace(/\s+/g, " ") + "…"; })() : null;
     const main = h("button", { class: "rmain", onclick: () => (sel.size ? toggle(d.id, check) : onOpen(d.id, t)) }, t,
       h("div", { class: "rtext" }, h("div", { class: "rn" }, d.name),
-        h("div", { class: "rm num" }, stamp(d.updated), h("span", { class: "sep" }), icon("doc"), String(d.pages.length)),
+        h("div", { class: "rm num" }, stamp(d.updated), h("span", { class: "sep" }), icon("doc"), String(d.pages.length), d.translation ? h("span", { class: "trbadge" }, "EN") : null),
         snippet ? h("div", { class: "rs" }, snippet) : null), check);
     const r = h("div", { class: "rrow" + (expanded ? " first" : "") }, main);
     if (expanded) {

@@ -22,7 +22,7 @@ async function fullUrl(p) {
 }
 export const forgetUrl = (id) => { const c = urls.get(id); if (c) { URL.revokeObjectURL(c.url); urls.delete(id); } };
 
-export function createPager(root, { onChange, onOpenPage, onPageMenu, onAddPage, onScan, pinch = {} }) {
+export function createPager(root, { onChange, onOpenPage, onPageMenu, onAddPage, onScan, topCard, pinch = {} }) {
   const pager = h("div", { id: "pager" });
   const track = h("div", { class: "track" });
   pager.append(track); root.append(pager);
@@ -57,6 +57,7 @@ export function createPager(root, { onChange, onOpenPage, onPageMenu, onAddPage,
 
   function render(d) {
     const pages = h("div", { class: "pages" });
+    const tc = topCard?.(d); if (tc) pages.append(tc);
     d.pages.forEach((p, i) => pages.append(card(d, p, i)));
     const add = h("button", { class: "addcard", onclick: () => onAddPage(d.id) }, icon("plus"), "Add a page");
     pressable(add, { scale: 0.97 });

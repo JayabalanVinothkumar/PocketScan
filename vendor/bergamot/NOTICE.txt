@@ -1,0 +1,2 @@
+Mozilla Firefox Translations German→English model (MPL-2.0), via npm @langle/mt-de-en 2026.1125.0.
+Engine: @browsermt/bergamot-translator 0.4.9 (MPL-2.0).

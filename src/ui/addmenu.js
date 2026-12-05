@@ -20,6 +20,7 @@ export function openAddMenu(docId, a) {
         t("🗂️", "Add photos", d ? "Into this doc" : "Open a doc first", now(() => a.photos(docId)), !d),
         t("📄", "Export", d ? "PDF or JPG" : "Nothing yet", go(() => a.exportDoc(docId)), !d),
         t("🔤", "Extract text", d ? "Copy the words" : "Nothing yet", go(() => a.text(docId)), !d),
+        t("🌐", "Translate", d ? (d.translation ? "English summary" : "German → English") : "Scan a letter", go(() => (d ? a.translate(docId) : a.scanTranslate()))),
         t("📝", "To Word", d ? "Editable .docx" : "Nothing yet", go(() => a.word(docId)), !d),
         t("📕", "PDF tools", "Merge · split", go(() => a.pdfTools(docId))),
         t("✏️", "Rename", d ? "This document" : "Nothing yet", go(() => a.rename(docId)), !d),

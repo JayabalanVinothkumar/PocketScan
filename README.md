@@ -10,6 +10,7 @@ Offline document scanner for iPhone (PWA) — turns photos into crisp, high-qual
 3. Open PocketScan from the home-screen icon once while online — after that it works fully offline.
 
 ## Features
+- **Scan & Translate**: German letters → English translation, short summary and to-dos with due dates (calendar export). Runs offline on the phone; AI optional.
 - Camera scan with automatic page-edge detection and perspective correction
 - Manual corner/edge adjustment with magnifier
 - Batch import from Photos (auto-cropped)

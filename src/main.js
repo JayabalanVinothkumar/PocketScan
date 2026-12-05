@@ -26,6 +26,7 @@ import { openAddMenu } from "./ui/addmenu.js";
 import { openDocSheet, openPageMenu, rename } from "./ui/docsheet.js";
 import { openExport } from "./ui/exportsheet.js";
 import { openSettings } from "./ui/settings.js";
+import { runTranslate, openTranslation, translationCard } from "./ui/translate.js";
 import { openStats } from "./ui/stats.js";
 import { openExtractText, openToWord, openPdfTools, pickDocs, mergeFlow, openTips, openIdPhoto } from "./ui/convert.js";
 import { busy, idle, nextFrame, showError } from "./ui/status.js";
@@ -62,6 +63,7 @@ async function boot() {
     const all = [...extra, ...f];
     if (pick.mode === "idcard") return idCardFrom(all);
     if (pick.mode === "idphoto") return openIdPhoto(all[0], { onDone: (id) => enterDoc(id) });
+    if (pick.mode === "translate") return ingest(all.filter((x) => x.type !== "application/pdf"), null, { translate: true }).then(() => { for (const p of all.filter((x) => x.type === "application/pdf")) importPdfFile(p, true); });
     const pdfs = all.filter((x) => x.type === "application/pdf" || /\.pdf$/i.test(x.name || "")), imgs = all.filter((x) => !pdfs.includes(x));
     for (const p of pdfs) await importPdfFile(p);
     if (imgs.length) ingest(imgs, pick.docId);
@@ -98,6 +100,18 @@ async function boot() {
     home: () => (view === "doc" ? leaveDoc("home") : switchTab("home")),
     stats: openStats,
     settings: openSettings,
+    translate: (docId) => { const d = store.doc(docId); if (!d) return; d.translation ? openTranslation(docId) : runTranslate(docId); },
+    scanTranslate: () => openCamera({ hint: "German letter → English summary", onDone: (blobs) => ingest(blobs, null, { translate: true }),
+      onNative: () => { pick = { mode: "translate" }; camIn.click(); }, onPhotos: () => { pick = { mode: "translate" }; fileIn.click(); } }),
+    translateMenu: () => openSheet((body, s) => {
+      const b = (ic, t, fn, now = false) => { const x = h("button", { class: "btn wide", onclick: () => { if (now) { fn(); s.close(); } else { s.close(); setTimeout(fn, 240); } } }, icon(ic), t); return x; };
+      body.append(h("h2", {}, "Scan & Translate"),
+        h("div", { class: "muted" }, "Scan a German letter: it's kept as a normal scan, plus an English translation, a short summary and the to-dos with their due dates. Runs on this iPhone — nothing is uploaded."),
+        h("div", { class: "actions" },
+          b("camera", "Scan a letter", () => A.scanTranslate()),
+          b("photo", "From Photos or Files", () => { pick = { mode: "translate" }; fileIn.click(); }, true),
+          store.docs().length ? b("doc", "Translate an existing scan", async () => { const v = view === "doc" && cur() ? [cur().id] : await pickDocs({ title: "Translate which document?" }); if (v?.[0]) { if (view !== "doc") await enterDoc(v[0]); A.translate(v[0]); } }) : null));
+    }),
   };
   const withDoc = (title, fn) => async () => {
     if (view === "doc" && cur()) return fn(cur().id);
@@ -112,15 +126,18 @@ async function boot() {
     pdf: () => A.pdfTools(view === "doc" ? cur()?.id : null),
     merge: async () => { if (store.docs().length < 2) return toast("You need at least two documents"); const ids = await pickDocs({ title: "Merge which documents?", multi: true, min: 2 }); if (ids) mergeFlow(ids, (nid) => enterDoc(nid)); },
     split: () => A.pdfTools(view === "doc" ? cur()?.id : null),
+    translate: A.translateMenu,
     stats: openStats, settings: openSettings,
   })[id]?.();
+  const maybeTranslate = (docId) => { const d = store.doc(docId); if (d?.wantTranslate && !d.translation && d.pages.length && !d.pages.some((p) => p.pending)) setTimeout(() => runTranslate(docId), 350); };
   function afterDelete() { header.set(cur(), 0); if (view === "doc" && !store.docs().length) leaveDoc(); }
 
-  async function ingest(blobs, docId) {
+  async function ingest(blobs, docId, { translate = false } = {}) {
     if (!blobs.length) return;
     try {
       busy(blobs.length === 1 ? "Saving photo" : `Saving ${blobs.length} photos`); await nextFrame();
       const { doc, pages } = await addRaw(blobs, docId && store.doc(docId) ? docId : null);
+      if (translate) { doc.wantTranslate = true; await store.saveDoc(doc); }
       await enterDoc(doc.id);
       if (pages.length === 1) {
         busy("Finding the page"); await nextFrame();
@@ -132,13 +149,14 @@ async function boot() {
       for (let i = 0; i < pages.length; i++) { busy(`Scanning page ${i + 1} of ${pages.length}`); await nextFrame(); await autoProcess(store.doc(doc.id), pages[i]); }
       idle(`${pages.length} pages scanned`);
       lens.pulse(innerWidth / 2, innerHeight * 0.6); backdrop.ripple(innerWidth / 2, innerHeight * 0.6);
-      toast("Tap any page to fine-tune it");
+      if (store.doc(doc.id)?.wantTranslate) maybeTranslate(doc.id); else toast("Tap any page to fine-tune it");
     } catch (e) { showError("Couldn't process the photo", e); }
   }
-  async function importPdfFile(file) {
+  async function importPdfFile(file, translate = false) {
     try { busy("Opening PDF"); await nextFrame();
       const d = await importPdf(file, (i, n) => busy(`Importing page ${i} of ${n}`));
       idle(`${plural(d.pages.length, "page")} imported`); await enterDoc(d.id);
+      if (translate) { d.wantTranslate = true; await store.saveDoc(d); maybeTranslate(d.id); }
     } catch (e) { showError("Couldn't open that PDF", e); }
   }
   async function idCardFrom(blobs) {
@@ -161,13 +179,13 @@ async function boot() {
   function editPage(docId, pageId, { prev, heroFrom = null, isNew = false, mode = "enhance" }) {
     const page = store.doc(docId).pages.find((x) => x.id === pageId);
     openEditor({ docId, page, prev, isNew, mode, heroFrom,
-      onSaved: (pg, x, y) => { lens.pulse(x, y); backdrop.ripple(x, y); if (isNew) toast("Page added · tap Scan for the next one"); setTimeout(() => pager.scrollToPage(pg.id), 60); },
+      onSaved: (pg, x, y) => { lens.pulse(x, y); backdrop.ripple(x, y); const d = store.doc(docId); if (d?.wantTranslate && !d.translation) maybeTranslate(docId); else if (isNew) toast("Page added · tap Scan for the next one"); setTimeout(() => pager.scrollToPage(pg.id), 60); },
       onDiscard: async () => { const d = store.doc(docId); if (d) await store.deletePage(d, pageId); toast("Photo discarded"); afterDelete(); } });
   }
 
   // ---------- views ----------
   const home = createHome(L.home, {
-    onTool, onOpen: (id, t) => enterDoc(id, t), onShare: (id) => A.exportDoc(id), onWord: (id) => A.word(id),
+    onTranslate: () => A.translateMenu(), onTool, onOpen: (id, t) => enterDoc(id, t), onShare: (id) => A.exportDoc(id), onWord: (id) => A.word(id),
     onViewAll: () => switchTab("files"), onSettings: openSettings, onScan: () => A.camera(null),
     onSelection: (ids) => { selection = ids; tabbar.selection(ids.length); },
   });
@@ -195,6 +213,7 @@ async function boot() {
     onOpenPage: (docId, pageId, shot) => openPage(docId, pageId, shot),
     onPageMenu: (docId, pageId) => openPageMenu(docId, pageId, { onEditPage: (a, b) => openPage(a, b, pager.shotFor(b)), onDeleted: afterDelete }),
     onAddPage: (docId) => A.camera(docId),
+    topCard: (d) => translationCard(d, openTranslation, runTranslate),
     onScan: () => A.camera(null),
     pinch: docPinch,
   });
@@ -309,6 +328,6 @@ async function boot() {
   }
   try { navigator.storage?.persist?.(); } catch { }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js").catch(() => { });
-  window.__ps = { store, pager, grid, home, enterDoc, leaveDoc, switchTab, openPage, A, onTool, sheetOpen, get view() { return view; } };   // test hook
+  window.__ps = { runTranslate, openTranslation, store, pager, grid, home, enterDoc, leaveDoc, switchTab, openPage, A, onTool, sheetOpen, get view() { return view; } };   // test hook
 }
 boot();

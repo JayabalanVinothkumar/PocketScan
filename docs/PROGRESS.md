@@ -1,5 +1,13 @@
 # Progress
 
+## v3.1.0 — Scan & Translate, fully offline (2026-12-05)
+- **Scan & Translate** (home banner, Tools → Convert, ＋ menu, card at the top of a document): the letter is stored as a normal scan, then read in German (OCR), translated to English on the phone and summarised.
+- **On-device by default** — no account, no usage limits: Firefox Translations' German→English model run by Bergamot (`vendor/bergamot`, ~41 MB, MPL-2.0; downloaded on first use and kept in a cache that survives app updates). A rule-based analyser (`src/core/docintel.js`) finds the document type, sender, date, total, references, IBAN, paid status and the to-dos with due dates (`bis zum …`, `innerhalb von 4 Wochen`, `eines Monats` …, counted from the letter date).
+- **AI is optional** (Settings → Scan & Translate → AI): Gemini, with FuelTrack's key on the same site reused if present; any failure falls back to on-device.
+- Preview sheet: Summary (to-dos with due chips — overdue / soon — tick off), Translation (rendered pages), Original. Outputs: English PDF, English Word, calendar `.ics` with a 2-day reminder, copy/share summary. Auto-named scans get the letter's title.
+- Engines (OCR, PDF, translation) now live in a separate `pocketscan-engines-1` cache, so updates no longer re-download them.
+- Tested with Playwright on a real Bürgeramt receipt (→ "already paid, nothing to do") and a Finanzamt reminder (3 to-dos: pay by 10 Dec, documents by 18 Dec, objection by 20 Dec). Zero page errors, light and dark.
+
 ## v3.0.0 — CamScanner-style home + all its tools (2026-12-03)
 - **Home**: search (names, notes and recognised text), a 4×2 tool grid (Smart Scan, PDF Tools, Import Images, Import Files, ID Cards, Extract Text, ID Photo Maker, All) and Recents — newest expanded with Share / To Word / View, select circles on every row.
 - **Tab bar**: Home · Files (month grid) · raised Scan button · Tools (every tool, grouped) · Me (library stats, Settings, Stats, Tips). Selecting documents turns it into Merge · Share · Delete · Done.

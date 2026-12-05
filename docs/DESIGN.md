@@ -28,7 +28,11 @@ Home (CamScanner layout in Studio dress) · Files · raised Scan · Tools · Me 
 - Status steps as small glass pills ("Saving photo ✓ · Finding the page").
 - `prefers-reduced-motion`: no lens or ripples, backdrop renders a still frame.
 
+## Scan & Translate (v3.1)
+Glass banner under the home tool grid and a glass card at the top of a translated document (summary, open to-dos, next due date). The preview is a full sheet with a three-way segment (Summary · Translation · Original). Due chips: neutral, amber when ≤3 days, coral when overdue. Translated pages render as white paper cards. On-device engine first; AI only when chosen.
+
 ## Code map
+- `src/core/mt.js` (Bergamot German→English), `src/core/docintel.js` (offline summary + to-dos), `src/core/ai.js` (optional Gemini/Claude), `src/core/md.js`, `src/core/textpdf.js` (English PDF + .ics), `src/ui/translate.js` (run + preview), `styles/translate.css`.
 - `vendor/` — Tesseract.js (OCR, eng+deu) and pdf.js, loaded lazily and cached by the service worker.
 - `src/core` — `ocr`, `docx` + `zip`, `compose` (PDF import, ID card, ID photo, merge/split), `store` (IndexedDB, same DB as v1), `imaging` (detect, warp, enhancement modes), `pdf`, `pipeline` (save-first capture), `prefs`, `spring`, `gestures`, `bus`, `util`.
 - `src/ui` — one file per view or sheet: `home`, `tabbar`, `tools`, `me`, `convert` (Extract Text, To Word, PDF tools, ID photo, pickers), `header`, `pager`, `grid`, `transition`, `tile`, `actionbar`, `addmenu`, `editor`, `camera`, `docsheet`, `exportsheet`, `settings`, `stats`, `confirm`, `status`, `charts`, `sheet`, `dom`, `labels`.

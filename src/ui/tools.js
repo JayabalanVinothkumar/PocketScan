@@ -12,6 +12,7 @@ export const TOOLS = [
   { id: "text", e: "🔤", t: "Extract Text", hint: "Copy text (OCR)", group: "Convert" },
   { id: "idphoto", e: "🧑", t: "ID Photo Maker", hint: "35×45 mm & more", group: "Scan" },
   { id: "all", e: "🧰", t: "All", hint: "Every tool", group: null },
+  { id: "translate", e: "🌐", t: "Scan & Translate", hint: "German → English · to-dos", group: "Convert" },
   { id: "word", e: "📝", t: "To Word", hint: "Editable .docx", group: "Convert" },
   { id: "topdf", e: "📄", t: "To PDF", hint: "Searchable PDF", group: "Convert" },
   { id: "tojpg", e: "🌄", t: "To Images", hint: "JPG per page", group: "Convert" },
