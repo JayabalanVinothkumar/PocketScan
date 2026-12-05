@@ -33,7 +33,7 @@ export async function runTranslate(docId, { open = true, kind = engine.get() } =
       try { const { translateDoc } = await import("../core/ai.js"); await translateDoc(d, { onStep: step, field: "aiReview" }); d.aiError = ""; }
       catch (e) {
         if (e.name === "AbortError") throw e;
-        const fresh = store.doc(docId); if (fresh) { fresh.aiError = e.code === "nokey" ? "No AI key yet — add a Gemini key in Settings → Scan & Translate." : (e.message || "AI review failed"); await store.saveDoc(fresh, { quiet: true }); }
+        const fresh = store.doc(docId); if (fresh) { fresh.aiError = e.code === "nokey" ? "No AI key yet — add one in Settings → AI services, or load your fueltrack-keys.txt (Settings → Keys file)." : (e.message || "AI review failed"); await store.saveDoc(fresh, { quiet: true }); }
         toast(e.code === "nokey" ? "No AI key — showing the on-device translation" : "AI review unavailable — showing the on-device translation", 3400);
         shown = "offline";
         if (!store.doc(docId)?.translation) { const { translateOffline } = await import("../core/docintel.js"); await translateOffline(store.doc(docId), { onStep: step }); }
@@ -76,7 +76,7 @@ export function openTranslation(docId, want) {
       return h("div", { class: "trmissing" },
         h("h2", {}, k === "ai" ? "AI review" : "On-device translation"),
         h("div", { class: "muted" }, k === "ai"
-          ? "Gemini reads the scan and writes a natural English translation, a summary and the to-dos with due dates. Needs internet and a Gemini key (yours or FuelTrack's)."
+          ? "An AI service reads the scan and writes a natural English translation, a summary and the to-dos with due dates. Uses your AI services in order — Gemini, Groq, Mistral, OpenRouter, Claude — like FuelTrack. Needs internet and at least one key."
           : "Translated on this iPhone with Firefox's offline model — no account, no limits, nothing uploaded."),
         k === "ai" && d.aiError ? h("div", { class: "trerr" }, d.aiError) : null,
         h("div", { class: "actions" }, run));

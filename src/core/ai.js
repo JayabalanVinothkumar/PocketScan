@@ -1,90 +1,140 @@
-// "Scan & Translate": the scanned pages go to Google Gemini (your own key) and come back as a structured
-// translation (German → English by default), a plain-English summary and the key actions with due dates.
-// Keys: PocketScan's own setting, else the Gemini/Claude key already saved in FuelTrack (same website origin,
-// read-only), else a FuelTrack-style keys file. Keys stay on the phone; nothing is ever committed to the repo.
+// AI review for "Scan & Translate": the scanned pages go to an AI service and come back as a structured English
+// translation, a plain-English summary and the to-dos with due dates.
+// Services, keys, models, relay and order work exactly like FuelTrack (same field names, same fueltrack-keys.txt):
+// Gemini Flash-Lite, Groq, Mistral, Gemini Flash, OpenRouter, Claude — tried top to bottom; if one is busy or out of
+// free quota the next one answers. Keys stay on this phone (localStorage); nothing is ever committed to the repo.
 import * as store from "./store.js";
 import { loadCanvas, toBlob, free } from "./imaging.js";
 
-const LS = { gemini: "ps_gemini_key", claude: "ps_claude_key", src: "ps_tr_src", tgt: "ps_tr_tgt" };
-const get = (k, d = "") => { try { return localStorage.getItem(k) ?? d; } catch { return d; } };
-const set = (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch { } };
+const LS_AI = "ps_ai", LS_SRC = "ps_tr_src", LS_TGT = "ps_tr_tgt";
+const lsGet = (k, d = "") => { try { return localStorage.getItem(k) ?? d; } catch { return d; } };
+const lsSet = (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch { } };
 
 export const LANGS = ["English", "German", "Tamil", "French", "Spanish", "Italian", "Turkish", "Arabic", "Ukrainian", "Polish"];
 export const trPrefs = {
-  get source() { return get(LS.src, "German"); }, set source(v) { set(LS.src, v); },
-  get target() { return get(LS.tgt, "English"); }, set target(v) { set(LS.tgt, v); },
-};
-export const keys = {
-  get gemini() { return get(LS.gemini); }, set gemini(v) { set(LS.gemini, (v || "").trim()); },
-  get claude() { return get(LS.claude); }, set claude(v) { set(LS.claude, (v || "").trim()); },
+  get source() { return lsGet(LS_SRC, "German"); }, set source(v) { lsSet(LS_SRC, v); },
+  get target() { return lsGet(LS_TGT, "English"); }, set target(v) { lsSet(LS_TGT, v); },
 };
 
-// Same keys file as FuelTrack (fueltrack-keys.txt): "key = value" lines (# comments) or JSON. Placeholders are ignored.
-// One file works in both apps: PocketScan uses gemini_key / claude_key and keeps the other lines when it exports.
-const FT_FIELDS = {
+// ---------- settings (FuelTrack field names) ----------
+export const PROVIDERS = {
+  geminiLite: { name: "Gemini Flash-Lite", kind: "gemini", keyField: "geminiKey", modelField: "geminiLiteModel", def: "gemini-flash-lite-latest", hint: "AIza…", get: "aistudio.google.com → Get API key (free)" },
+  groq:       { name: "Groq", kind: "openai", keyField: "groqKey", modelField: "groqModel", def: "qwen/qwen3.6-27b", relay: "groq", maxImgs: 3, hint: "gsk_…", get: "console.groq.com → API Keys (free) · needs relay" },
+  mistral:    { name: "Mistral", kind: "openai", keyField: "mistralKey", modelField: "mistralModel", def: "mistral-small-latest", relay: "mistral", strImg: true, hint: "", get: "console.mistral.ai → API keys (free) · needs relay" },
+  gemini:     { name: "Gemini Flash", kind: "gemini", keyField: "geminiKey", modelField: "geminiModel", def: "gemini-flash-latest", hint: "AIza…", get: "same key as Flash-Lite" },
+  openrouter: { name: "OpenRouter", kind: "openai", keyField: "openrouterKey", modelField: "openrouterModel", def: "openrouter/free", base: "https://openrouter.ai/api/v1", hint: "sk-or-v1-…", get: "openrouter.ai → Keys" },
+  claude:     { name: "Claude", kind: "claude", keyField: "apiKey", modelField: "model", def: "claude-sonnet-5-5", hint: "sk-ant-…", get: "platform.claude.com → API keys (paid)" },
+};
+export const DEFAULT_CHAIN = ["geminiLite", "groq", "mistral", "gemini", "openrouter", "claude"];
+// FuelTrack's keys-file names → settings fields
+const FIELDS = {
   name: "name", gemini_key: "geminiKey", gemini_model: "geminiModel", gemini_lite_model: "geminiLiteModel", gemini_image_model: "geminiImageModel",
-  claude_key: "apiKey", claude_model: "model", openrouter_key: "openrouterKey", openrouter_model: "openrouterModel",
+  claude_key: "apiKey", anthropic_key: "apiKey", claude_model: "model", openrouter_key: "openrouterKey", openrouter_model: "openrouterModel",
   groq_key: "groqKey", groq_model: "groqModel", mistral_key: "mistralKey", mistral_model: "mistralModel",
-  openai_key: "openaiKey", openai_image_model: "openaiImageModel", cloudflare_image_model: "cfImageModel", relay_url: "relayUrl", relay_key: "relayKey",
+  openai_key: "openaiKey", openai_image_model: "openaiImageModel", cloudflare_image_model: "cfImageModel",
+  relay_url: "relayUrl", relay_key: "relayKey", relay_password: "relayKey",
 };
-const LS_EXTRA = "ps_keys_extra";   // other FuelTrack lines from an imported file, kept so an export gives the whole file back
+const ORDER = { groq: "groq", mistral: "mistral", gemini_lite: "geminiLite", geminilite: "geminiLite", gemini: "gemini", gemini_flash: "gemini", openrouter: "openrouter", claude: "claude", anthropic: "claude" };
 
-async function fuelTrackSettings() {
+function load() {
+  let s = {};
+  try { s = JSON.parse(lsGet(LS_AI, "") || "{}") || {}; } catch { }
+  // one-time move from 3.1/3.2 storage
+  const og = lsGet("ps_gemini_key"), oc = lsGet("ps_claude_key"), ox = lsGet("ps_keys_extra");
+  if (og || oc || ox) {
+    if (og && !s.geminiKey) s.geminiKey = og; if (oc && !s.apiKey) s.apiKey = oc;
+    try { const x = JSON.parse(ox || "{}"); for (const [k, v] of Object.entries(x)) { const f = FIELDS[k]; if (f && !s[f]) s[f] = v; } } catch { }
+    ["ps_gemini_key", "ps_claude_key", "ps_keys_extra"].forEach((k) => lsSet(k, ""));
+    lsSet(LS_AI, JSON.stringify(s));
+  }
+  return s;
+}
+let S = load();
+export const settings = () => S;
+export function setSettings(patch) { S = { ...S, ...patch }; for (const k in S) if (S[k] === "" || S[k] == null) delete S[k]; lsSet(LS_AI, JSON.stringify(S)); }
+
+// FuelTrack's own settings on this website, used to fill gaps (read-only). On iPhone each home-screen app has its own
+// storage, so this usually only helps in Safari — the keys file is the reliable bridge between the two apps.
+let FT = null;
+export async function loadFuelTrack() {
   try {
-    if (!indexedDB.databases) return null;
-    const list = await indexedDB.databases(); if (!list.some((d) => d.name === "fueltrack-studio")) return null;
+    if (!indexedDB.databases) return (FT = null);
+    const list = await indexedDB.databases(); if (!list.some((d) => d.name === "fueltrack-studio")) return (FT = null);
     const db = await new Promise((res, rej) => { const r = indexedDB.open("fueltrack-studio"); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); r.onupgradeneeded = () => { r.transaction.abort(); }; });
-    if (!db.objectStoreNames.contains("kv")) { db.close(); return null; }
-    const s = await new Promise((res) => { const q = db.transaction("kv").objectStore("kv").get("settings"); q.onsuccess = () => res(q.result || {}); q.onerror = () => res({}); });
-    db.close(); return s;
-  } catch { return null; }
+    if (!db.objectStoreNames.contains("kv")) { db.close(); return (FT = null); }
+    FT = await new Promise((res) => { const q = db.transaction("kv").objectStore("kv").get("settings"); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); });
+    db.close(); return FT;
+  } catch { return (FT = null); }
 }
-/** Keys saved in FuelTrack on this same website (read-only). Note: on iPhone each home-screen app has its own storage,
- *  so this only finds them when both run in the same container (e.g. Safari) — the keys file is the reliable bridge. */
-export async function fuelTrackKeys() {
-  const s = await fuelTrackSettings(); if (!s) return null;
-  const out = { gemini: s.geminiKey || "", claude: s.apiKey || "", geminiModel: s.geminiModel, claudeModel: s.model };
-  return out.gemini || out.claude ? out : null;
+const val = (f) => S[f] || (FT && typeof FT[f] === "string" ? FT[f] : "") || "";
+export const fromFuelTrack = (f) => !S[f] && !!(FT && FT[f]);
+const keyOf = (id) => val(PROVIDERS[id].keyField).replace(/\s+/g, "");
+const modelOf = (id) => val(PROVIDERS[id].modelField) || PROVIDERS[id].def;
+const relay = () => val("relayUrl").trim().replace(/\/+$/, "");
+const relayHdr = () => (val("relayKey") ? { "x-relay-key": val("relayKey") } : {});
+
+export function chain() {
+  const src = Array.isArray(S.chain) && S.chain.length ? S.chain : (FT && Array.isArray(FT.chain) && FT.chain.length ? FT.chain : null);
+  const c = src ? src.filter((x) => PROVIDERS[x.id]).map((x) => ({ id: x.id, on: x.on !== false })) : DEFAULT_CHAIN.map((id) => ({ id, on: true }));
+  for (const id of DEFAULT_CHAIN) if (!c.some((x) => x.id === id)) c.push({ id, on: true });
+  return c;
 }
-function parsePairs(txt) {
-  const pairs = {};
-  try { const j = JSON.parse(txt); const flat = (o, p = "") => Object.entries(o).forEach(([k, v]) => (v && typeof v === "object" && !Array.isArray(v) ? flat(v, p + k + "_") : (pairs[(p + k).toLowerCase()] = String(v)))); flat(j); }
-  catch { for (let l of String(txt).split(/\r?\n/)) { l = l.trim(); if (!l || l.startsWith("#")) continue; const m = l.match(/^([A-Za-z_]+)\s*[=:]\s*(.*)$/); if (m) pairs[m[1].toLowerCase()] = m[2].trim().replace(/^["']|["']$/g, ""); } }
-  return pairs;
+export const setChain = (c) => setSettings({ chain: c });
+
+const COOL = {};
+export function status(id) {
+  const p = PROVIDERS[id];
+  if (!keyOf(id)) return { ok: false, txt: "no key" };
+  if (p.relay && !relay()) return { ok: false, txt: "needs relay" };
+  const c = COOL[id]; if (c && c.until > Date.now()) return { ok: false, cool: true, txt: c.why };
+  return { ok: true, txt: fromFuelTrack(p.keyField) ? "ready · FuelTrack key" : "ready" };
 }
+export const anyReady = () => chain().some((c) => c.on && status(c.id).ok);
+function cool(id, e) {
+  const st = e.status;
+  const [sec, why] = st === 429 ? [90, "busy (limit)"] : st === 401 || st === 403 ? [600, "key rejected"] : st === 404 ? [600, "model not found"] : [30, "unavailable"];
+  COOL[id] = { until: Date.now() + sec * 1000, why };
+}
+
+// ---------- keys file (fueltrack-keys.txt) ----------
 const real = (v) => v != null && String(v).trim() && !/^paste|^your|placeholder|^x+$|^</i.test(String(v).trim());
-/** Import a FuelTrack-style keys file. Returns the names that were taken (like FuelTrack's "Updated: …" toast). */
+/** Same parser and rules as FuelTrack's keys.js. Returns the names that were taken. */
 export function applyKeysText(txt) {
-  const pairs = parsePairs(txt), done = [];
-  const g = pairs.gemini_key, c = pairs.claude_key || pairs.anthropic_key;
-  if (real(g)) { keys.gemini = g.replace(/\s+/g, ""); done.push("gemini_key"); }
-  if (real(c)) { keys.claude = c.replace(/\s+/g, ""); done.push("claude_key"); }
-  const extra = {};
-  for (const [k, v] of Object.entries(pairs)) if (k !== "gemini_key" && k !== "claude_key" && k !== "anthropic_key" && real(v)) extra[k] = v.trim();
-  if (Object.keys(extra).length) { try { localStorage.setItem(LS_EXTRA, JSON.stringify({ ...JSON.parse(localStorage.getItem(LS_EXTRA) || "{}"), ...extra })); } catch { } }
+  const pairs = {};
+  try { const j = JSON.parse(txt); const flat = (o, pre = "") => Object.entries(o).forEach(([k, v]) => (v && typeof v === "object" && !Array.isArray(v) ? flat(v, pre + k + "_") : (pairs[(pre + k).toLowerCase()] = String(v)))); flat(j); }
+  catch { for (let l of String(txt).split(/\r?\n/)) { l = l.trim(); if (!l || l.startsWith("#")) continue; const m = l.match(/^([A-Za-z_]+)\s*[=:]\s*(.*)$/); if (m) pairs[m[1].toLowerCase()] = m[2].trim().replace(/^["']|["']$/g, ""); } }
+  const patch = {}, done = [];
+  for (const [k, f] of Object.entries(FIELDS)) {
+    let v = pairs[k]; if (!real(v)) continue; v = v.trim();
+    if (/Key$/.test(f)) v = v.replace(/\s+/g, "");
+    patch[f] = v; done.push(k);
+  }
+  if (pairs.order) {
+    const ids = [...new Set(pairs.order.split(/[,>\s]+/).map((x) => ORDER[x.toLowerCase().replace(/-/g, "_")]).filter(Boolean))];
+    if (ids.length) { patch.chain = [...ids.map((id) => ({ id, on: true })), ...DEFAULT_CHAIN.filter((id) => !ids.includes(id)).map((id) => ({ id, on: false }))]; done.push("order"); }
+  }
+  if (Object.keys(patch).length) setSettings(patch);
   return done;
 }
-/** Export the keys as fueltrack-keys.txt — loads straight into FuelTrack or PocketScan on another phone or after a reset. */
+/** Export everything as fueltrack-keys.txt — loads straight into FuelTrack or PocketScan. */
 export async function exportKeysText() {
-  const out = {};
-  try { Object.assign(out, JSON.parse(localStorage.getItem(LS_EXTRA) || "{}")); } catch { }
-  const ft = await fuelTrackSettings();
-  if (ft) for (const [k, f] of Object.entries(FT_FIELDS)) if (real(ft[f]) && typeof ft[f] !== "object") out[k] = String(ft[f]);
-  if (keys.gemini) out.gemini_key = keys.gemini;
-  if (keys.claude) out.claude_key = keys.claude;
+  await loadFuelTrack();
+  const out = {}, seen = new Set();
+  for (const [k, f] of Object.entries(FIELDS)) { if (seen.has(f)) continue; seen.add(f); const v = val(f); if (real(v)) out[k] = v; }
+  const c = chain().filter((x) => x.on).map((x) => ({ geminiLite: "gemini_lite", groq: "groq", mistral: "mistral", gemini: "gemini", openrouter: "openrouter", claude: "claude" })[x.id]);
   const n = Object.keys(out).filter((k) => /_key$/.test(k)).length;
-  const order = ["name", "gemini_key", "gemini_model", "gemini_lite_model", "claude_key", "claude_model"];
-  const ks = [...order.filter((k) => k in out), ...Object.keys(out).filter((k) => !order.includes(k)).sort()];
-  const text = ["# fueltrack-keys.txt — works in FuelTrack and PocketScan (Settings → Keys file → Load file).",
-    "# Keep it in Files / iCloud Drive, never on GitHub.", `# Exported ${new Date().toISOString().slice(0, 10)}`, "",
-    ...ks.map((k) => `${k} = ${out[k]}`), ""].join("\n");
-  return { text, n };
+  const lines = ["# fueltrack-keys.txt — works in FuelTrack and PocketScan (Settings → Keys file → Load file).", "# Keep it in Files / iCloud Drive, never on GitHub.", `# Exported ${new Date().toISOString().slice(0, 10)}`, ""];
+  if (out.name) lines.push(`name = ${out.name}`, "");
+  const groups = [["# Gemini (free)", ["gemini_key", "gemini_model", "gemini_lite_model", "gemini_image_model"]], ["# Groq / Mistral (free, need the relay)", ["groq_key", "groq_model", "mistral_key", "mistral_model"]],
+    ["# OpenRouter", ["openrouter_key", "openrouter_model"]], ["# Claude (paid)", ["claude_key", "claude_model"]], ["# Dish photos (FuelTrack)", ["openai_key", "openai_image_model", "cloudflare_image_model"]], ["# Relay", ["relay_url", "relay_key"]]];
+  for (const [title, ks] of groups) { const have = ks.filter((k) => k in out); if (have.length) lines.push(title, ...have.map((k) => `${k} = ${out[k]}`), ""); }
+  lines.push("# AI order, first tried first", `order = ${c.join(" > ")}`, "");
+  return { text: lines.join("\n"), n };
 }
-export async function resolveKeys() {
-  let g = keys.gemini, c = keys.claude, from = "PocketScan";
-  if (!g && !c) { const ft = await fuelTrackKeys(); if (ft) { g = ft.gemini; c = ft.claude; from = "FuelTrack"; } }
-  return { gemini: g, claude: c, from, any: !!(g || c) };
-}
+/** Back-compat helpers. */
+export const keys = { get gemini() { return keyOf("gemini"); }, set gemini(v) { setSettings({ geminiKey: (v || "").trim() }); }, get claude() { return keyOf("claude"); }, set claude(v) { setSettings({ apiKey: (v || "").trim() }); } };
+export async function fuelTrackKeys() { const f = await loadFuelTrack(); return f && (f.geminiKey || f.apiKey || f.groqKey || f.mistralKey || f.openrouterKey) ? f : null; }
+export async function resolveKeys() { await loadFuelTrack(); return { any: chain().some((c) => c.on && status(c.id).ok) }; }
 
 // ---------- the request ----------
 const SCHEMA = {
@@ -130,67 +180,87 @@ async function pageImages(d, onStep) {
   return out;
 }
 
-async function callGemini(key, model, text, imgs, signal) {
-  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-    method: "POST", signal, headers: { "content-type": "application/json", "x-goog-api-key": key },
+// ---------- one call per service kind ----------
+function httpErr(status, msg) { const e = new Error(msg); e.status = status; return e; }
+async function errText(res) { const t = await res.text().catch(() => ""); try { const j = JSON.parse(t); return (j.error?.message || j.message || t).slice(0, 200); } catch { return t.slice(0, 200); } }
+
+async function callGemini(id, text, imgs, signal) {
+  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelOf(id))}:generateContent`, {
+    method: "POST", signal, headers: { "content-type": "application/json", "x-goog-api-key": keyOf(id) },
     body: JSON.stringify({
       contents: [{ role: "user", parts: [{ text }, ...imgs.map((data) => ({ inline_data: { mime_type: "image/jpeg", data } }))] }],
       generationConfig: { temperature: 0.2, responseMimeType: "application/json", responseSchema: SCHEMA },
     }),
   });
-  if (!res.ok) { const t = await res.text().catch(() => ""); const e = new Error(geminiError(res.status, t)); e.status = res.status; throw e; }
+  if (!res.ok) throw httpErr(res.status, await errText(res));
   const j = await res.json();
   const out = (j.candidates?.[0]?.content?.parts || []).filter((p) => !p.thought).map((p) => p.text || "").join("");
-  if (!out) throw new Error("Gemini returned no text" + (j.candidates?.[0]?.finishReason ? ` (${j.candidates[0].finishReason})` : ""));
+  if (!out) throw httpErr(0, "no text" + (j.candidates?.[0]?.finishReason ? ` (${j.candidates[0].finishReason})` : ""));
   return out;
 }
-function geminiError(status, t) {
-  let msg = ""; try { msg = JSON.parse(t).error?.message || ""; } catch { }
-  if (status === 400 && /API key/i.test(msg)) return "The Gemini key isn't valid — check it in Settings → Scan & Translate.";
-  if (status === 403) return "This Gemini key isn't allowed to use the model (" + (msg || "403") + ").";
-  if (status === 429) return "Gemini's free limit is used up for now — try again later, or add a Claude key as backup.";
-  return `Gemini error ${status}${msg ? ": " + msg : ""}`;
+async function callOpenAI(id, text, imgs, signal) {
+  const p = PROVIDERS[id];
+  const url = p.relay ? `${relay()}/v1/${p.relay}/chat/completions` : `${p.base}/chat/completions`;
+  const content = [{ type: "text", text: text + "\n\nReply with ONLY the JSON object (no code fences) matching this JSON schema:\n" + JSON.stringify(SCHEMA) },
+    ...imgs.map((b) => { const u = "data:image/jpeg;base64," + b; return { type: "image_url", image_url: p.strImg ? u : { url: u } }; })];
+  const body = { model: modelOf(id), temperature: 0.2, max_tokens: 8000, messages: [{ role: "user", content }], response_format: { type: "json_object" }, ...(id === "groq" ? { reasoning_format: "hidden" } : {}) };
+  const headers = { "content-type": "application/json", authorization: "Bearer " + keyOf(id), ...(p.relay ? relayHdr() : {}), ...(id === "openrouter" ? { "HTTP-Referer": location.origin, "X-Title": "PocketScan" } : {}) };
+  let res = await fetch(url, { method: "POST", signal, headers, body: JSON.stringify(body) });
+  if (res.status === 400) { delete body.response_format; delete body.reasoning_format; res = await fetch(url, { method: "POST", signal, headers, body: JSON.stringify(body) }); }   // some models don't take JSON mode
+  if (!res.ok) throw httpErr(res.status, await errText(res));
+  const j = await res.json();
+  const out = j.choices?.[0]?.message?.content;
+  if (!out) throw httpErr(0, "no text");
+  return Array.isArray(out) ? out.map((x) => x.text || "").join("") : out;
 }
-async function callClaude(key, model, text, imgs, signal) {
+async function callClaude(id, text, imgs, signal) {
   const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST", signal,
-    headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" },
-    body: JSON.stringify({ model, max_tokens: 16000, messages: [{ role: "user", content: [
+    headers: { "content-type": "application/json", "x-api-key": keyOf(id), "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" },
+    body: JSON.stringify({ model: modelOf(id), max_tokens: 16000, messages: [{ role: "user", content: [
       ...imgs.map((data) => ({ type: "image", source: { type: "base64", media_type: "image/jpeg", data } })),
       { type: "text", text: text + "\n\nReply with ONLY the JSON object, no code fences. JSON schema:\n" + JSON.stringify(SCHEMA) }] }] }),
   });
-  if (!res.ok) { const t = await res.text().catch(() => ""); let m = ""; try { m = JSON.parse(t).error?.message || ""; } catch { } throw new Error(`Claude error ${res.status}${m ? ": " + m : ""}`); }
+  if (!res.ok) throw httpErr(res.status, await errText(res));
   const j = await res.json();
   return (j.content || []).filter((c) => c.type === "text").map((c) => c.text).join("");
 }
+const CALL = { gemini: callGemini, openai: callOpenAI, claude: callClaude };
+function friendly(name, e) {
+  if (e.status === 429) return `${name}: free limit used up for now`;
+  if (e.status === 401 || e.status === 403) return `${name}: key rejected`;
+  if (e.status === 404) return `${name}: model not found`;
+  return `${name}: ${e.message || "failed"}`;
+}
+
 function parseJson(s) {
-  s = String(s).trim().replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "");
+  s = String(s).replace(/<think>[\s\S]*?<\/think>/g, "").trim().replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "");
   const a = s.indexOf("{"), b = s.lastIndexOf("}");
   return JSON.parse(a >= 0 ? s.slice(a, b + 1) : s);
 }
 
 /** Translate + summarise a document. Stores the result on the document (doc.translation) and returns it. */
+/** Translate + summarise a document with the first AI service that answers. Stores the result on the document and returns it. */
 export async function translateDoc(d, { source = trPrefs.source, target = trPrefs.target, onStep, signal, field = "translation" } = {}) {
-  const k = await resolveKeys();
-  if (!k.any) { const e = new Error("No AI key yet"); e.code = "nokey"; throw e; }
+  await loadFuelTrack();
+  const ready = chain().filter((c) => c.on && status(c.id).ok);
+  if (!ready.length) { const e = new Error(chain().some((c) => c.on && keyOf(c.id)) ? "Every AI service is busy or out of free quota right now" : "No AI key yet"); e.code = anyKey() ? "busy" : "nokey"; throw e; }
   const imgs = await pageImages(d, onStep);
   if (!imgs.length) throw new Error("Finish at least one page first");
   const today = new Date().toISOString().slice(0, 10), text = prompt(source, target, imgs.length, today);
-  const tries = [];
-  if (k.gemini) tries.push(["Gemini Flash", () => callGemini(k.gemini, "gemini-flash-latest", text, imgs, signal)], ["Gemini Flash-Lite", () => callGemini(k.gemini, "gemini-flash-lite-latest", text, imgs, signal)]);
-  if (k.claude) tries.push(["Claude", () => callClaude(k.claude, "claude-sonnet-5-5", text, imgs, signal)]);
-  let raw = null, used = "", lastErr = null;
-  for (const [name, fn] of tries) {
-    onStep?.(`Translating with ${name}`);
-    try { raw = await fn(); used = name; break; }
-    catch (e) { lastErr = e; if (e.name === "AbortError") throw e; if (e.status === 400 || e.status === 403) break; }
+  let r = null, used = "", fails = [];
+  for (const { id } of ready) {
+    const name = PROVIDERS[id].name;
+    if (PROVIDERS[id].maxImgs && imgs.length > PROVIDERS[id].maxImgs) { fails.push(`${name}: takes at most ${PROVIDERS[id].maxImgs} pages`); continue; }
+    onStep?.(`AI review with ${name}`);
+    try { const raw = await CALL[PROVIDERS[id].kind](id, text, imgs, signal); r = parseJson(raw); if (!r || !Array.isArray(r.pages) && !r.summary) throw httpErr(0, "unreadable answer"); used = `${name} (${modelOf(id)})`; break; }
+    catch (e) { if (e.name === "AbortError") throw e; cool(id, e); fails.push(friendly(name, e)); r = null; }
   }
-  if (!raw) throw lastErr || new Error("Translation failed");
-  const r = parseJson(raw);
+  if (!r) throw new Error(fails.join(" · ") || "AI review failed");
   const result = {
-    source, target, model: used, engine: "ai", created: Date.now(), keyFrom: k.from,
-    title: r.title || d.name, docType: r.docType || "", sender: r.sender || "", docDate: r.docDate || "", sourceLanguage: r.sourceLanguage || source,
-    summary: r.summary || "", keyPoints: Array.isArray(r.keyPoints) ? r.keyPoints : [],
+    source, target, model: used, engine: "ai", created: Date.now(),
+    title: r.title || d.name, docType: r.docType || "", sender: r.sender || "", docDate: /^\d{4}-\d{2}-\d{2}$/.test(r.docDate || "") ? r.docDate : "", sourceLanguage: r.sourceLanguage || source,
+    summary: r.summary || "", keyPoints: Array.isArray(r.keyPoints) ? r.keyPoints.map(String) : [],
     actions: (Array.isArray(r.actions) ? r.actions : []).map((a) => ({ task: a.task || "", due: /^\d{4}-\d{2}-\d{2}$/.test(a.due || "") ? a.due : "", dueText: a.dueText || "", amount: a.amount || "", reference: a.reference || "", priority: a.priority || "normal", done: false })),
     pages: (Array.isArray(r.pages) ? r.pages : []).map((p) => (typeof p === "string" ? p : p.markdown || "")),
   };
@@ -199,3 +269,4 @@ export async function translateDoc(d, { source = trPrefs.source, target = trPref
   await store.saveDoc(fresh);
   return result;
 }
+const anyKey = () => DEFAULT_CHAIN.some((id) => keyOf(id));

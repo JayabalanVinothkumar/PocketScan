@@ -64,3 +64,6 @@ input.field { width: 100%; height: 42px; border: 0; outline: 0; background: var(
 .trerr { margin-top: 12px; padding: 10px 12px; border-radius: 14px; font-size: 13px; color: var(--over); background: color-mix(in srgb, var(--over) 12%, transparent); }
 textarea.keys { width: 100%; min-height: 96px; border: 0; outline: 0; resize: vertical; border-radius: 16px; padding: 12px; box-sizing: border-box;
   font: 13px/1.45 ui-monospace, Menlo, monospace; color: var(--ink); background: var(--hair); }
+.dotst { width: 8px; height: 8px; border-radius: 50%; background: var(--ink-3); flex: none; }
+.dotst.ok { background: var(--good); } .dotst.warn { background: var(--amber); }
+.mini:disabled { opacity: .35; }

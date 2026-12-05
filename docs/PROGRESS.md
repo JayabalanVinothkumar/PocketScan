@@ -1,5 +1,12 @@
 # Progress
 
+## v3.3.0 — All of FuelTrack's AI services (2026-12-05)
+- AI review now uses the same services as FuelTrack, tried top to bottom with fail-over: Gemini Flash-Lite, Groq, Mistral, Gemini Flash, OpenRouter, Claude. Groq and Mistral go through the FuelTrack relay (URL + password).
+- Settings → **AI services**: status dot, ↑ to reorder, on/off, tap to set key and model; **Relay** fields. Same field names as FuelTrack, so FuelTrack's settings fill gaps when visible.
+- Keys file import/export covers every FuelTrack line (all keys, models, relay, `order`, plus FuelTrack's dish-photo keys, which are kept and exported). 3.1/3.2 keys move over automatically.
+- Groq's model (qwen/qwen3.6-27b, FuelTrack's default) reads images but takes at most 3 pages; longer scans skip to the next service.
+- Tested: Gemini 429 → Groq via relay answered (relay password and key sent, `<think>` text removed); export round-trips.
+
 ## v3.2.1 — Keys file, same as FuelTrack (2026-12-05)
 - Settings → **Keys file**: paste, Load file, Apply pasted — the same `fueltrack-keys.txt` format and rules as FuelTrack (`key = value` lines or JSON, `#` comments, placeholders ignored, "Updated: …" toast).
 - New **Export keys file**: writes `fueltrack-keys.txt` with PocketScan's keys plus FuelTrack's other lines (from an imported file, or FuelTrack's settings when visible on the same origin), so one file loads into either app.
