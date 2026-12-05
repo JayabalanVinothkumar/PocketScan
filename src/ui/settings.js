@@ -6,7 +6,8 @@ import { MODES_LIST } from "./labels.js";
 import { bytes } from "../core/util.js";
 import * as store from "../core/store.js";
 import { engine } from "./translate.js";
-import { keys, fuelTrackKeys, applyKeysText } from "../core/ai.js";
+import { keys, fuelTrackKeys, applyKeysText, exportKeysText } from "../core/ai.js";
+import { shareFiles } from "../core/pdf.js";
 
 export function openSettings() {
   openSheet((body) => {
@@ -27,13 +28,23 @@ export function openSettings() {
       h("button", { class: "mini", onclick: (e) => { prefs.lastError = null; e.currentTarget.closest(".group").remove(); toast("Cleared"); } }, "Clear")) : null;
     // Translation: on-device by default (no account, no limits); AI only if chosen and a key exists.
     const keyIn = h("input", { type: "password", class: "field", placeholder: keys.gemini ? "Gemini key saved ✓" : "Gemini API key (optional)", autocomplete: "off", "aria-label": "Gemini API key" });
-    keyIn.addEventListener("change", () => { keys.gemini = keyIn.value; keyIn.value = ""; keyIn.placeholder = keys.gemini ? "Gemini key saved ✓" : "Gemini API key (optional)"; toast(keys.gemini ? "Key saved on this phone" : "Key removed"); });
+    keyIn.addEventListener("change", () => { keys.gemini = keyIn.value; keyIn.value = ""; showKeyState(); toast(keys.gemini ? "Key saved on this phone" : "Key removed"); });
+    // Keys file — same principle and format as FuelTrack (fueltrack-keys.txt): load, paste, and export to move keys between apps/phones
+    const showKeyState = () => { keyIn.placeholder = keys.gemini ? "Gemini key saved ✓" : "Gemini API key (optional)"; };
+    const keysBox = h("textarea", { class: "keys", placeholder: "Paste your fueltrack-keys.txt here\n\ngemini_key = AIza…\nclaude_key = sk-ant-…", autocomplete: "off", spellcheck: "false" });
+    const applyKeys = (txt) => { const d = applyKeysText(txt); keysBox.value = ""; showKeyState(); toast(d.length ? "Updated: " + d.join(", ") : "No keys found (placeholders are ignored)"); };
     const keyFile = h("input", { type: "file", accept: ".txt,.json,.env,text/plain,application/json", class: "hidden" });
-    keyFile.addEventListener("change", async () => { const f = keyFile.files[0]; keyFile.value = ""; if (!f) return; const n = applyKeysText(await f.text()); toast(n ? `${n} key${n > 1 ? "s" : ""} imported` : "No keys found in that file"); if (n) keyIn.placeholder = "Gemini key saved ✓"; });
+    keyFile.addEventListener("change", async () => { const f = keyFile.files[0]; keyFile.value = ""; if (f) applyKeys(await f.text()); });
+    const exportKeys = async () => { const { text, n } = await exportKeysText(); if (!n) return toast("No keys saved yet");
+      shareFiles([new File([text], "fueltrack-keys.txt", { type: "text/plain" })], "fueltrack-keys.txt"); };
+    const keysGroup = h("div", { class: "group" }, h("div", { class: "gh" }, h("span", { class: "label" }, "Keys file"), h("span", { class: "muted", style: { fontSize: "12px" } }, "same file as FuelTrack")), keysBox,
+      h("div", { class: "actions" }, h("button", { class: "btn", onclick: () => keyFile.click() }, "Load file"), h("button", { class: "btn primary", onclick: () => applyKeys(keysBox.value) }, "Apply pasted")),
+      h("div", { class: "actions" }, h("button", { class: "btn wide", onclick: exportKeys }, "Export keys file")),
+      h("div", { class: "muted", style: { fontSize: "12.5px", margin: "8px 2px" } }, "Keep fueltrack-keys.txt in Files / iCloud Drive, never on GitHub. Export includes FuelTrack's other keys when they're visible here, so one file works in both apps."), keyFile);
     const ftNote = h("div", { class: "d wrap" }, "Used for the AI review. If the free AI tier runs out, the app shows the on-device translation instead.");
     fuelTrackKeys().then((k) => { if (k?.gemini || k?.claude) ftNote.textContent = "FuelTrack's key on this phone will be used if you don't add one here. " + ftNote.textContent; });
     const aiBox = h("div", { class: "list" + (engine.get() === "ai" ? "" : " hidden") },
-      h("div", { class: "row col" }, keyIn, ftNote, h("button", { class: "mini", onclick: () => keyFile.click() }, "Import keys file"), keyFile));
+      h("div", { class: "row col" }, keyIn, ftNote));
     const eng = h("div", { class: "seg" }, ...[["ai", "✨ AI review"], ["offline", "🌐 Translation"]].map(([v, t]) => h("button", { class: engine.get() === v ? "on" : "", onclick: (e) => {
       engine.set(v); [...eng.children].forEach((b) => b.classList.toggle("on", b === e.currentTarget)); aiBox.classList.toggle("hidden", v !== "ai");
       toast(v === "ai" ? "AI review first · on-device translation if AI is unavailable" : "On-device translation · German → English, no limits"); } }, t)));
@@ -43,6 +54,7 @@ export function openSettings() {
       h("div", { class: "group" }, h("div", { class: "gh" }, h("span", { class: "label" }, "Export quality")), seg("quality", [["high", "High"], ["medium", "Medium"], ["small", "Small"]])),
       h("div", { class: "group" }, h("div", { class: "gh" }, h("span", { class: "label" }, "Scan & Translate")), eng,
         h("div", { class: "muted", style: { fontSize: "12.5px", margin: "8px 2px" } }, "Which result opens first. You can always switch between AI review and the on-device translation in the preview. On-device uses Firefox's offline model (German → English, ~40 MB, downloaded once) — no account, no limits."), aiBox),
+      keysGroup,
       h("div", { class: "group" }, h("div", { class: "gh" }, h("span", { class: "label" }, "Phone")),
         h("div", { class: "list" },
           h("div", { class: "row" }, h("div", { class: "grow" }, h("div", { class: "t" }, "Memory saver"), h("div", { class: "d" }, "Smaller scans if the app ever restarts while scanning")), sw),

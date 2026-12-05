@@ -19,29 +19,66 @@ export const keys = {
   get claude() { return get(LS.claude); }, set claude(v) { set(LS.claude, (v || "").trim()); },
 };
 
-/** Look for keys saved in FuelTrack Studio on this same origin (without creating its database if it's absent). */
-export async function fuelTrackKeys() {
+// Same keys file as FuelTrack (fueltrack-keys.txt): "key = value" lines (# comments) or JSON. Placeholders are ignored.
+// One file works in both apps: PocketScan uses gemini_key / claude_key and keeps the other lines when it exports.
+const FT_FIELDS = {
+  name: "name", gemini_key: "geminiKey", gemini_model: "geminiModel", gemini_lite_model: "geminiLiteModel", gemini_image_model: "geminiImageModel",
+  claude_key: "apiKey", claude_model: "model", openrouter_key: "openrouterKey", openrouter_model: "openrouterModel",
+  groq_key: "groqKey", groq_model: "groqModel", mistral_key: "mistralKey", mistral_model: "mistralModel",
+  openai_key: "openaiKey", openai_image_model: "openaiImageModel", cloudflare_image_model: "cfImageModel", relay_url: "relayUrl", relay_key: "relayKey",
+};
+const LS_EXTRA = "ps_keys_extra";   // other FuelTrack lines from an imported file, kept so an export gives the whole file back
+
+async function fuelTrackSettings() {
   try {
-    if (indexedDB.databases) { const list = await indexedDB.databases(); if (!list.some((d) => d.name === "fueltrack-studio")) return null; }
-    else return null;
+    if (!indexedDB.databases) return null;
+    const list = await indexedDB.databases(); if (!list.some((d) => d.name === "fueltrack-studio")) return null;
     const db = await new Promise((res, rej) => { const r = indexedDB.open("fueltrack-studio"); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); r.onupgradeneeded = () => { r.transaction.abort(); }; });
     if (!db.objectStoreNames.contains("kv")) { db.close(); return null; }
     const s = await new Promise((res) => { const q = db.transaction("kv").objectStore("kv").get("settings"); q.onsuccess = () => res(q.result || {}); q.onerror = () => res({}); });
-    db.close();
-    const out = { gemini: s.geminiKey || "", claude: s.apiKey || "", geminiModel: s.geminiModel, claudeModel: s.model };
-    return out.gemini || out.claude ? out : null;
+    db.close(); return s;
   } catch { return null; }
 }
-/** FuelTrack-style keys file: "gemini_key = …" lines or JSON. */
-export function applyKeysText(txt) {
+/** Keys saved in FuelTrack on this same website (read-only). Note: on iPhone each home-screen app has its own storage,
+ *  so this only finds them when both run in the same container (e.g. Safari) — the keys file is the reliable bridge. */
+export async function fuelTrackKeys() {
+  const s = await fuelTrackSettings(); if (!s) return null;
+  const out = { gemini: s.geminiKey || "", claude: s.apiKey || "", geminiModel: s.geminiModel, claudeModel: s.model };
+  return out.gemini || out.claude ? out : null;
+}
+function parsePairs(txt) {
   const pairs = {};
-  try { const j = JSON.parse(txt); const flat = (o, p = "") => Object.entries(o).forEach(([k, v]) => (v && typeof v === "object" ? flat(v, p + k + "_") : (pairs[(p + k).toLowerCase()] = String(v)))); flat(j); }
-  catch { for (const l of String(txt).split(/\r?\n/)) { const m = l.trim().match(/^([A-Za-z_]+)\s*[=:]\s*(.*)$/); if (m) pairs[m[1].toLowerCase()] = m[2].trim().replace(/^["']|["']$/g, ""); } }
-  const ok = (v) => v && !/^(your|paste|xxx|<)/i.test(v);
-  let n = 0;
-  if (ok(pairs.gemini_key)) { keys.gemini = pairs.gemini_key; n++; }
-  if (ok(pairs.claude_key || pairs.anthropic_key)) { keys.claude = pairs.claude_key || pairs.anthropic_key; n++; }
-  return n;
+  try { const j = JSON.parse(txt); const flat = (o, p = "") => Object.entries(o).forEach(([k, v]) => (v && typeof v === "object" && !Array.isArray(v) ? flat(v, p + k + "_") : (pairs[(p + k).toLowerCase()] = String(v)))); flat(j); }
+  catch { for (let l of String(txt).split(/\r?\n/)) { l = l.trim(); if (!l || l.startsWith("#")) continue; const m = l.match(/^([A-Za-z_]+)\s*[=:]\s*(.*)$/); if (m) pairs[m[1].toLowerCase()] = m[2].trim().replace(/^["']|["']$/g, ""); } }
+  return pairs;
+}
+const real = (v) => v != null && String(v).trim() && !/^paste|^your|placeholder|^x+$|^</i.test(String(v).trim());
+/** Import a FuelTrack-style keys file. Returns the names that were taken (like FuelTrack's "Updated: …" toast). */
+export function applyKeysText(txt) {
+  const pairs = parsePairs(txt), done = [];
+  const g = pairs.gemini_key, c = pairs.claude_key || pairs.anthropic_key;
+  if (real(g)) { keys.gemini = g.replace(/\s+/g, ""); done.push("gemini_key"); }
+  if (real(c)) { keys.claude = c.replace(/\s+/g, ""); done.push("claude_key"); }
+  const extra = {};
+  for (const [k, v] of Object.entries(pairs)) if (k !== "gemini_key" && k !== "claude_key" && k !== "anthropic_key" && real(v)) extra[k] = v.trim();
+  if (Object.keys(extra).length) { try { localStorage.setItem(LS_EXTRA, JSON.stringify({ ...JSON.parse(localStorage.getItem(LS_EXTRA) || "{}"), ...extra })); } catch { } }
+  return done;
+}
+/** Export the keys as fueltrack-keys.txt — loads straight into FuelTrack or PocketScan on another phone or after a reset. */
+export async function exportKeysText() {
+  const out = {};
+  try { Object.assign(out, JSON.parse(localStorage.getItem(LS_EXTRA) || "{}")); } catch { }
+  const ft = await fuelTrackSettings();
+  if (ft) for (const [k, f] of Object.entries(FT_FIELDS)) if (real(ft[f]) && typeof ft[f] !== "object") out[k] = String(ft[f]);
+  if (keys.gemini) out.gemini_key = keys.gemini;
+  if (keys.claude) out.claude_key = keys.claude;
+  const n = Object.keys(out).filter((k) => /_key$/.test(k)).length;
+  const order = ["name", "gemini_key", "gemini_model", "gemini_lite_model", "claude_key", "claude_model"];
+  const ks = [...order.filter((k) => k in out), ...Object.keys(out).filter((k) => !order.includes(k)).sort()];
+  const text = ["# fueltrack-keys.txt — works in FuelTrack and PocketScan (Settings → Keys file → Load file).",
+    "# Keep it in Files / iCloud Drive, never on GitHub.", `# Exported ${new Date().toISOString().slice(0, 10)}`, "",
+    ...ks.map((k) => `${k} = ${out[k]}`), ""].join("\n");
+  return { text, n };
 }
 export async function resolveKeys() {
   let g = keys.gemini, c = keys.claude, from = "PocketScan";
