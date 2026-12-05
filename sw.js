@@ -1,5 +1,5 @@
 // Offline cache for PocketScan Studio. Bump VERSION on every release and list every shipped file.
-const VERSION = "studio-3.1.0";
+const VERSION = "studio-3.2.0";
 // Engines live in their own cache that survives app updates, so the ~55 MB of models download only once.
 const ENGINE_CACHE = "pocketscan-engines-1";
 const SHELL = [
@@ -54,6 +54,7 @@ const SHELL = [
   "./src/ui/tools.js",
   "./src/ui/transition.js",
   "./src/ui/translate.js",
+  "./src/ui/viewer.js",
   "./styles/base.css",
   "./styles/editor.css",
   "./styles/glass.css",

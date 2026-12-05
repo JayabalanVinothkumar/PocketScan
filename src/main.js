@@ -26,7 +26,8 @@ import { openAddMenu } from "./ui/addmenu.js";
 import { openDocSheet, openPageMenu, rename } from "./ui/docsheet.js";
 import { openExport } from "./ui/exportsheet.js";
 import { openSettings } from "./ui/settings.js";
-import { runTranslate, openTranslation, translationCard } from "./ui/translate.js";
+import { runTranslate, openTranslation, translationCard, latest } from "./ui/translate.js";
+import { openViewer } from "./ui/viewer.js";
 import { openStats } from "./ui/stats.js";
 import { openExtractText, openToWord, openPdfTools, pickDocs, mergeFlow, openTips, openIdPhoto } from "./ui/convert.js";
 import { busy, idle, nextFrame, showError } from "./ui/status.js";
@@ -100,13 +101,13 @@ async function boot() {
     home: () => (view === "doc" ? leaveDoc("home") : switchTab("home")),
     stats: openStats,
     settings: openSettings,
-    translate: (docId) => { const d = store.doc(docId); if (!d) return; d.translation ? openTranslation(docId) : runTranslate(docId); },
+    translate: (docId) => { const d = store.doc(docId); if (!d) return; latest(d) ? openTranslation(docId) : runTranslate(docId); },
     scanTranslate: () => openCamera({ hint: "German letter → English summary", onDone: (blobs) => ingest(blobs, null, { translate: true }),
       onNative: () => { pick = { mode: "translate" }; camIn.click(); }, onPhotos: () => { pick = { mode: "translate" }; fileIn.click(); } }),
     translateMenu: () => openSheet((body, s) => {
       const b = (ic, t, fn, now = false) => { const x = h("button", { class: "btn wide", onclick: () => { if (now) { fn(); s.close(); } else { s.close(); setTimeout(fn, 240); } } }, icon(ic), t); return x; };
       body.append(h("h2", {}, "Scan & Translate"),
-        h("div", { class: "muted" }, "Scan a German letter: it's kept as a normal scan, plus an English translation, a short summary and the to-dos with their due dates. Runs on this iPhone — nothing is uploaded."),
+        h("div", { class: "muted" }, "Scan a German letter: it's kept as a normal scan, plus an English translation, a short summary and the to-dos with their due dates. AI review by default; switch to the on-device translation (works offline, nothing uploaded) any time."),
         h("div", { class: "actions" },
           b("camera", "Scan a letter", () => A.scanTranslate()),
           b("photo", "From Photos or Files", () => { pick = { mode: "translate" }; fileIn.click(); }, true),
@@ -129,7 +130,7 @@ async function boot() {
     translate: A.translateMenu,
     stats: openStats, settings: openSettings,
   })[id]?.();
-  const maybeTranslate = (docId) => { const d = store.doc(docId); if (d?.wantTranslate && !d.translation && d.pages.length && !d.pages.some((p) => p.pending)) setTimeout(() => runTranslate(docId), 350); };
+  const maybeTranslate = (docId) => { const d = store.doc(docId); if (d?.wantTranslate && !latest(d) && d.pages.length && !d.pages.some((p) => p.pending)) setTimeout(() => runTranslate(docId), 350); };
   function afterDelete() { header.set(cur(), 0); if (view === "doc" && !store.docs().length) leaveDoc(); }
 
   async function ingest(blobs, docId, { translate = false } = {}) {
@@ -167,6 +168,12 @@ async function boot() {
     } catch (e) { showError("Couldn't make the ID card page", e); }
   }
 
+  // tapping a finished page opens the read-only viewer (zoom like a PDF); editing is the viewer's Edit button / page ⋯ menu
+  function viewPage(docId, pageId, shot = null) {
+    const p = store.doc(docId)?.pages.find((x) => x.id === pageId); if (!p) return;
+    if (p.pending) return openPage(docId, pageId, shot);
+    openViewer(docId, pageId, { onEdit: (a, b) => openPage(a, b, pager.shotFor(b)), onShare: (id) => A.exportDoc(id), onTranslate: (id) => A.translate(id) });
+  }
   async function openPage(docId, pageId, heroFrom = null) {
     const d = store.doc(docId), p = d?.pages.find((x) => x.id === pageId); if (!p) return;
     try {
@@ -179,7 +186,7 @@ async function boot() {
   function editPage(docId, pageId, { prev, heroFrom = null, isNew = false, mode = "enhance" }) {
     const page = store.doc(docId).pages.find((x) => x.id === pageId);
     openEditor({ docId, page, prev, isNew, mode, heroFrom,
-      onSaved: (pg, x, y) => { lens.pulse(x, y); backdrop.ripple(x, y); const d = store.doc(docId); if (d?.wantTranslate && !d.translation) maybeTranslate(docId); else if (isNew) toast("Page added · tap Scan for the next one"); setTimeout(() => pager.scrollToPage(pg.id), 60); },
+      onSaved: (pg, x, y) => { lens.pulse(x, y); backdrop.ripple(x, y); const d = store.doc(docId); if (d?.wantTranslate && !latest(d)) maybeTranslate(docId); else if (isNew) toast("Page added · tap Scan for the next one"); setTimeout(() => pager.scrollToPage(pg.id), 60); },
       onDiscard: async () => { const d = store.doc(docId); if (d) await store.deletePage(d, pageId); toast("Photo discarded"); afterDelete(); } });
   }
 
@@ -210,7 +217,7 @@ async function boot() {
   };
   const pager = createPager(L.doc, {
     onChange: (d, dir) => { header.set(d, dir); if (d) prefs.lastDoc = d.id; backdrop.setWarmth(d ? Math.min(1, d.pages.length / 8) : 0); },
-    onOpenPage: (docId, pageId, shot) => openPage(docId, pageId, shot),
+    onOpenPage: (docId, pageId, shot) => viewPage(docId, pageId, shot),
     onPageMenu: (docId, pageId) => openPageMenu(docId, pageId, { onEditPage: (a, b) => openPage(a, b, pager.shotFor(b)), onDeleted: afterDelete }),
     onAddPage: (docId) => A.camera(docId),
     topCard: (d) => translationCard(d, openTranslation, runTranslate),
@@ -328,6 +335,6 @@ async function boot() {
   }
   try { navigator.storage?.persist?.(); } catch { }
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js").catch(() => { });
-  window.__ps = { runTranslate, openTranslation, store, pager, grid, home, enterDoc, leaveDoc, switchTab, openPage, A, onTool, sheetOpen, get view() { return view; } };   // test hook
+  window.__ps = { viewPage, runTranslate, openTranslation, store, pager, grid, home, enterDoc, leaveDoc, switchTab, openPage, A, onTool, sheetOpen, get view() { return view; } };   // test hook
 }
 boot();

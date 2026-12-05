@@ -32,7 +32,7 @@ export function createHome(root, { onTranslate, onTool, onOpen, onShare, onWord,
 
   function match(d) {
     if (!q) return true;
-    return d.name.toLowerCase().includes(q) || (d.notes || "").toLowerCase().includes(q) || (d.translation ? (d.translation.title + " " + d.translation.summary + " " + d.translation.pages.join(" ")).toLowerCase().includes(q) : false) || d.pages.some((p) => p.ocr?.text?.toLowerCase().includes(q));
+    return d.name.toLowerCase().includes(q) || (d.notes || "").toLowerCase().includes(q) || [d.aiReview, d.translation].some((t) => t && (t.title + " " + t.summary + " " + t.pages.join(" ")).toLowerCase().includes(q)) || d.pages.some((p) => p.ocr?.text?.toLowerCase().includes(q));
   }
   function row(d, expanded) {
     const first = d.pages.find((p) => p.thumb) || d.pages[0];
@@ -42,7 +42,7 @@ export function createHome(root, { onTranslate, onTool, onOpen, onShare, onWord,
     const snippet = hit ? (() => { const tx = hit.ocr.text, i = tx.toLowerCase().indexOf(q); return "…" + tx.slice(Math.max(0, i - 24), i + q.length + 30).replace(/\s+/g, " ") + "…"; })() : null;
     const main = h("button", { class: "rmain", onclick: () => (sel.size ? toggle(d.id, check) : onOpen(d.id, t)) }, t,
       h("div", { class: "rtext" }, h("div", { class: "rn" }, d.name),
-        h("div", { class: "rm num" }, stamp(d.updated), h("span", { class: "sep" }), icon("doc"), String(d.pages.length), d.translation ? h("span", { class: "trbadge" }, "EN") : null),
+        h("div", { class: "rm num" }, stamp(d.updated), h("span", { class: "sep" }), icon("doc"), String(d.pages.length), d.translation || d.aiReview ? h("span", { class: "trbadge" }, "EN") : null),
         snippet ? h("div", { class: "rs" }, snippet) : null), check);
     const r = h("div", { class: "rrow" + (expanded ? " first" : "") }, main);
     if (expanded) {

@@ -109,7 +109,7 @@ async function callGemini(key, model, text, imgs, signal) {
 }
 function geminiError(status, t) {
   let msg = ""; try { msg = JSON.parse(t).error?.message || ""; } catch { }
-  if (status === 400 && /API key/i.test(msg)) return "The Gemini key isn't valid — check it in Settings → Translation.";
+  if (status === 400 && /API key/i.test(msg)) return "The Gemini key isn't valid — check it in Settings → Scan & Translate.";
   if (status === 403) return "This Gemini key isn't allowed to use the model (" + (msg || "403") + ").";
   if (status === 429) return "Gemini's free limit is used up for now — try again later, or add a Claude key as backup.";
   return `Gemini error ${status}${msg ? ": " + msg : ""}`;
@@ -133,7 +133,7 @@ function parseJson(s) {
 }
 
 /** Translate + summarise a document. Stores the result on the document (doc.translation) and returns it. */
-export async function translateDoc(d, { source = trPrefs.source, target = trPrefs.target, onStep, signal } = {}) {
+export async function translateDoc(d, { source = trPrefs.source, target = trPrefs.target, onStep, signal, field = "translation" } = {}) {
   const k = await resolveKeys();
   if (!k.any) { const e = new Error("No AI key yet"); e.code = "nokey"; throw e; }
   const imgs = await pageImages(d, onStep);
@@ -151,14 +151,14 @@ export async function translateDoc(d, { source = trPrefs.source, target = trPref
   if (!raw) throw lastErr || new Error("Translation failed");
   const r = parseJson(raw);
   const result = {
-    source, target, model: used, created: Date.now(), keyFrom: k.from,
+    source, target, model: used, engine: "ai", created: Date.now(), keyFrom: k.from,
     title: r.title || d.name, docType: r.docType || "", sender: r.sender || "", docDate: r.docDate || "", sourceLanguage: r.sourceLanguage || source,
     summary: r.summary || "", keyPoints: Array.isArray(r.keyPoints) ? r.keyPoints : [],
     actions: (Array.isArray(r.actions) ? r.actions : []).map((a) => ({ task: a.task || "", due: /^\d{4}-\d{2}-\d{2}$/.test(a.due || "") ? a.due : "", dueText: a.dueText || "", amount: a.amount || "", reference: a.reference || "", priority: a.priority || "normal", done: false })),
     pages: (Array.isArray(r.pages) ? r.pages : []).map((p) => (typeof p === "string" ? p : p.markdown || "")),
   };
   const fresh = store.doc(d.id) || d;
-  fresh.translation = result; fresh.wantTranslate = false;
+  fresh[field] = result; fresh.wantTranslate = false;
   await store.saveDoc(fresh);
   return result;
 }

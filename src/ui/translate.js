@@ -11,28 +11,38 @@ import { busy, idle, nextFrame, showError } from "./status.js";
 import { safeName } from "../core/util.js";
 import { pressable } from "../core/spring.js";
 
-const ENGINE_KEY = "ps_tr_engine";
-export const engine = { get() { try { return localStorage.getItem(ENGINE_KEY) || "offline"; } catch { return "offline"; } }, set(v) { try { localStorage.setItem(ENGINE_KEY, v); } catch { } } };
+// Two results can sit side by side on a document: the AI review (doc.aiReview, default) and the
+// on-device translation (doc.translation). The preview switches between them.
+const VIEW_KEY = "ps_tr_view";
+export const engine = { get() { try { return localStorage.getItem(VIEW_KEY) || "ai"; } catch { return "ai"; } }, set(v) { try { localStorage.setItem(VIEW_KEY, v); } catch { } } };
+const FIELD = { ai: "aiReview", offline: "translation" };
+export const latest = (d) => d?.aiReview || d?.translation || null;
 
-/** Translate + summarise a document, then open the preview. */
-export async function runTranslate(docId, { open = true } = {}) {
+/** Produce one kind of result ("ai" review or "offline" translation), then open the preview.
+ *  If the AI review can't run (no key, quota used up, offline) the on-device translation is made instead. */
+export async function runTranslate(docId, { open = true, kind = engine.get() } = {}) {
   const d = store.doc(docId); if (!d) return;
   if (d.pages.some((p) => p.pending)) return toast("Finish the pages first, then translate");
   const t0 = performance.now();
-  let used = engine.get();
+  let shown = kind;
   try {
-    busy("Starting translation"); await nextFrame();
+    busy(kind === "ai" ? "Starting AI review" : "Starting translation"); await nextFrame();
     let chip = null;
     const step = (s) => { const c = document.querySelector(".status .chip:last-child"); if (chip === s.split(" ·")[0] && c) c.lastChild.textContent = s; else { chip = s.split(" ·")[0]; busy(s); } };
-    if (used === "ai") {
-      try { const { translateDoc } = await import("../core/ai.js"); await translateDoc(d, { onStep: step }); }
-      catch (e) { if (e.name === "AbortError") throw e; used = "offline"; toast(e.code === "nokey" ? "No AI key — used on-device translation" : "AI unavailable — used on-device translation instead", 3200); }
-    }
-    if (used === "offline") { const { translateOffline } = await import("../core/docintel.js"); await translateOffline(d, { onStep: step }); }
-    const fresh = store.doc(docId);                       // give auto-named scans a real name, e.g. "Payment reminder – Finanzamt Steglitz"
-    if (fresh?.translation?.title && /^Scan \d{4}-\d\d-\d\d/.test(fresh.name)) { fresh.name = fresh.translation.title; await store.saveDoc(fresh); }
-    idle(`Translated in ${Math.round((performance.now() - t0) / 1000)} s`);
-    if (open) openTranslation(docId);
+    if (kind === "ai") {
+      try { const { translateDoc } = await import("../core/ai.js"); await translateDoc(d, { onStep: step, field: "aiReview" }); d.aiError = ""; }
+      catch (e) {
+        if (e.name === "AbortError") throw e;
+        const fresh = store.doc(docId); if (fresh) { fresh.aiError = e.code === "nokey" ? "No AI key yet — add a Gemini key in Settings → Scan & Translate." : (e.message || "AI review failed"); await store.saveDoc(fresh, { quiet: true }); }
+        toast(e.code === "nokey" ? "No AI key — showing the on-device translation" : "AI review unavailable — showing the on-device translation", 3400);
+        shown = "offline";
+        if (!store.doc(docId)?.translation) { const { translateOffline } = await import("../core/docintel.js"); await translateOffline(store.doc(docId), { onStep: step }); }
+      }
+    } else { const { translateOffline } = await import("../core/docintel.js"); await translateOffline(d, { onStep: step }); }
+    const fresh = store.doc(docId), tr = fresh && fresh[FIELD[shown]];   // give auto-named scans a real name, e.g. "Payment reminder – Finanzamt Steglitz"
+    if (tr?.title && /^Scan \d{4}-\d\d-\d\d/.test(fresh.name)) { fresh.name = tr.title; await store.saveDoc(fresh); }
+    idle(`${shown === "ai" ? "Reviewed" : "Translated"} in ${Math.round((performance.now() - t0) / 1000)} s`);
+    if (open) openTranslation(docId, shown);
   } catch (e) { showError("Couldn't translate this document", e); }
 }
 
@@ -44,9 +54,34 @@ function dueChip(a) {
   return h("span", { class: "due " + (a.done ? "done" : n < 0 ? "late" : n <= 3 ? "soon" : "") }, `${date} · ${rel}`);
 }
 
-export function openTranslation(docId) {
-  const d = store.doc(docId), tr = d?.translation; if (!tr) return;
-  openSheet((body, sheet) => {
+export function openTranslation(docId, want) {
+  const d0 = store.doc(docId); if (!d0 || !latest(d0)) return;
+  let kind = want || engine.get();
+  if (!d0[FIELD[kind]]) kind = d0.aiReview ? "ai" : "offline";
+  openSheet((outer, sheet) => {
+    const d = store.doc(docId);
+    const modes = h("div", { class: "seg modeseg" }, ...[["ai", "✨ AI review"], ["offline", "🌐 Translation"]].map(([k, t]) =>
+      h("button", { class: k === kind ? "on" : "", onclick: (e) => { kind = k; [...modes.children].forEach((b) => b.classList.toggle("on", b === e.currentTarget)); build(); } }, t)));
+    const holder = h("div", {});
+    outer.append(modes, holder);
+    function build() {
+      holder.replaceChildren();
+      const tr = d[FIELD[kind]];
+      if (!tr) return holder.append(missing(kind));
+      buildResult(holder, tr);
+    }
+    function missing(k) {
+      const run = h("button", { class: "btn wide primary", onclick: () => { sheet.close(); setTimeout(() => runTranslate(docId, { kind: k }), 260); } },
+        k === "ai" ? "✨ Run AI review" : "🌐 Translate on this iPhone");
+      return h("div", { class: "trmissing" },
+        h("h2", {}, k === "ai" ? "AI review" : "On-device translation"),
+        h("div", { class: "muted" }, k === "ai"
+          ? "Gemini reads the scan and writes a natural English translation, a summary and the to-dos with due dates. Needs internet and a Gemini key (yours or FuelTrack's)."
+          : "Translated on this iPhone with Firefox's offline model — no account, no limits, nothing uploaded."),
+        k === "ai" && d.aiError ? h("div", { class: "trerr" }, d.aiError) : null,
+        h("div", { class: "actions" }, run));
+    }
+    function buildResult(body, tr) {
     const meta = [tr.docType, tr.sender, tr.docDate && new Date(tr.docDate + "T12:00").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })].filter(Boolean).join(" · ");
     const seg = h("div", { class: "seg" }, ...["Summary", "Translation", "Original"].map((t, i) => h("button", { class: i ? "" : "on", onclick: (e) => show(i, e.currentTarget) }, t)));
     const pane = h("div", { class: "trpane nodrag" });
@@ -63,7 +98,7 @@ export function openTranslation(docId) {
           : h("button", { class: "btn", onclick: () => copy(summaryText(tr)) }, "📋 Copy")),
       h("div", { class: "actions" },
         hasDue ? h("button", { class: "btn", onclick: () => copy(summaryText(tr)) }, icon("copy"), "Copy summary") : h("button", { class: "btn", onclick: () => shareFiles([new File([summaryText(tr)], base + ".txt", { type: "text/plain" })], tr.title) }, icon("share"), "Share text"),
-        h("button", { class: "btn", onclick: () => { sheet.close(); setTimeout(() => runTranslate(docId), 260); } }, "↻ Translate again")));
+        h("button", { class: "btn", onclick: () => { sheet.close(); setTimeout(() => runTranslate(docId, { kind }), 260); } }, kind === "ai" ? "↻ Review again" : "↻ Translate again")));
     async function copy(t) { try { await navigator.clipboard.writeText(t); toast("Summary copied"); } catch { shareFiles([new File([t], base + ".txt", { type: "text/plain" })], tr.title); } }
 
     function summary() {
@@ -79,7 +114,7 @@ export function openTranslation(docId) {
         h("p", { class: "trsum" }, tr.summary),
         h("div", { class: "group" }, h("div", { class: "gh" }, h("span", { class: "label" }, `To do${tr.actions.length ? " · " + tr.actions.length : ""}`)), todo),
         tr.keyPoints.length ? h("div", { class: "group" }, h("div", { class: "gh" }, h("span", { class: "label" }, "Key points")), h("ul", { class: "kp" }, ...tr.keyPoints.map((k) => h("li", {}, k)))) : null,
-        h("div", { class: "muted", style: { fontSize: "12px", marginTop: "14px" } }, tr.engine === "offline" ? "Translated and summarised on this iPhone — nothing was uploaded. Check important details against the original." : "Translated by AI. Check important details against the original."));
+        h("div", { class: "muted", style: { fontSize: "12px", marginTop: "14px" } }, tr.engine === "offline" ? "Translated and summarised on this iPhone — nothing was uploaded. Check important details against the original." : `AI review by ${tr.model}. Check important details against the original.`));
     }
     function translation() { return h("div", {}, ...tr.pages.map((md, i) => h("div", { class: "mdpage", html: `<div class="pgno">Page ${i + 1} of ${tr.pages.length}</div>` + toHTML(parse(md)) }))); }
     function original() {
@@ -92,12 +127,14 @@ export function openTranslation(docId) {
     }
     function show(i, btn) { if (btn) [...seg.children].forEach((b) => b.classList.toggle("on", b === btn)); pane.replaceChildren([summary, translation, original][i]()); pane.scrollTop = 0; }
     show(0);
+    }
+    build();
   }, { full: true, cls: "trsheet" });
 }
 
 /** The card shown at the top of a translated (or to-be-translated) document. */
 export function translationCard(d, onOpen, onRun) {
-  const tr = d.translation;
+  const tr = latest(d);
   if (!tr) {
     if (!d.wantTranslate) return null;
     const b = h("button", { class: "trcard glass card", onclick: () => onRun(d.id) }, h("span", { class: "tre" }, "🌐"), h("div", { class: "grow" }, h("b", {}, "Translate & summarise"), h("span", {}, "German → English · to-dos with due dates")), h("span", { class: "chev" }, "›"));
@@ -105,7 +142,7 @@ export function translationCard(d, onOpen, onRun) {
   }
   const open = tr.actions.filter((a) => !a.done), next = open.filter((a) => a.due).sort((a, b) => (a.due < b.due ? -1 : 1))[0];
   const b = h("button", { class: "trcard glass card", onclick: () => onOpen(d.id) }, h("span", { class: "tre" }, "🌐"),
-    h("div", { class: "grow" }, h("b", {}, "English summary"), h("span", { class: "trs" }, tr.summary),
+    h("div", { class: "grow" }, h("b", {}, d.aiReview ? "English summary · AI review" : "English summary"), h("span", { class: "trs" }, tr.summary),
       h("span", { class: "trmeta" }, open.length ? `${open.length} to-do${open.length > 1 ? "s" : ""}${next ? " · next " + new Date(next.due + "T12:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : ""}` : "Nothing to do")),
     h("span", { class: "chev" }, "›"));
   pressable(b, { scale: 0.98 });

@@ -30,19 +30,19 @@ export function openSettings() {
     keyIn.addEventListener("change", () => { keys.gemini = keyIn.value; keyIn.value = ""; keyIn.placeholder = keys.gemini ? "Gemini key saved ✓" : "Gemini API key (optional)"; toast(keys.gemini ? "Key saved on this phone" : "Key removed"); });
     const keyFile = h("input", { type: "file", accept: ".txt,.json,.env,text/plain,application/json", class: "hidden" });
     keyFile.addEventListener("change", async () => { const f = keyFile.files[0]; keyFile.value = ""; if (!f) return; const n = applyKeysText(await f.text()); toast(n ? `${n} key${n > 1 ? "s" : ""} imported` : "No keys found in that file"); if (n) keyIn.placeholder = "Gemini key saved ✓"; });
-    const ftNote = h("div", { class: "d wrap" }, "Only used if you pick AI. Free AI tiers can run out — the app then falls back to on-device automatically.");
+    const ftNote = h("div", { class: "d wrap" }, "Used for the AI review. If the free AI tier runs out, the app shows the on-device translation instead.");
     fuelTrackKeys().then((k) => { if (k?.gemini || k?.claude) ftNote.textContent = "FuelTrack's key on this phone will be used if you don't add one here. " + ftNote.textContent; });
     const aiBox = h("div", { class: "list" + (engine.get() === "ai" ? "" : " hidden") },
       h("div", { class: "row col" }, keyIn, ftNote, h("button", { class: "mini", onclick: () => keyFile.click() }, "Import keys file"), keyFile));
-    const eng = h("div", { class: "seg" }, ...[["offline", "On-device"], ["ai", "AI (Gemini)"]].map(([v, t]) => h("button", { class: engine.get() === v ? "on" : "", onclick: (e) => {
+    const eng = h("div", { class: "seg" }, ...[["ai", "✨ AI review"], ["offline", "🌐 Translation"]].map(([v, t]) => h("button", { class: engine.get() === v ? "on" : "", onclick: (e) => {
       engine.set(v); [...eng.children].forEach((b) => b.classList.toggle("on", b === e.currentTarget)); aiBox.classList.toggle("hidden", v !== "ai");
-      toast(v === "ai" ? "AI first, on-device if it's unavailable" : "On-device · German → English, no limits"); } }, t)));
+      toast(v === "ai" ? "AI review first · on-device translation if AI is unavailable" : "On-device translation · German → English, no limits"); } }, t)));
     body.append(h("h2", {}, "Settings"),
       h("div", { class: "group" }, h("div", { class: "gh" }, h("span", { class: "label" }, "New scans use")), modes),
       h("div", { class: "group" }, h("div", { class: "gh" }, h("span", { class: "label" }, "PDF page size")), seg("pageSize", [["a4", "A4"], ["letter", "Letter"], ["auto", "Fit image"]])),
       h("div", { class: "group" }, h("div", { class: "gh" }, h("span", { class: "label" }, "Export quality")), seg("quality", [["high", "High"], ["medium", "Medium"], ["small", "Small"]])),
       h("div", { class: "group" }, h("div", { class: "gh" }, h("span", { class: "label" }, "Scan & Translate")), eng,
-        h("div", { class: "muted", style: { fontSize: "12.5px", margin: "8px 2px" } }, "On-device uses Firefox's offline translation model (German → English, ~40 MB, downloaded once). No account, no usage limits."), aiBox),
+        h("div", { class: "muted", style: { fontSize: "12.5px", margin: "8px 2px" } }, "Which result opens first. You can always switch between AI review and the on-device translation in the preview. On-device uses Firefox's offline model (German → English, ~40 MB, downloaded once) — no account, no limits."), aiBox),
       h("div", { class: "group" }, h("div", { class: "gh" }, h("span", { class: "label" }, "Phone")),
         h("div", { class: "list" },
           h("div", { class: "row" }, h("div", { class: "grow" }, h("div", { class: "t" }, "Memory saver"), h("div", { class: "d" }, "Smaller scans if the app ever restarts while scanning")), sw),

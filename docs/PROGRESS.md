@@ -1,5 +1,10 @@
 # Progress
 
+## v3.2.0 — AI review + document viewer (2026-12-05)
+- **AI review** alongside the on-device translation. The preview has a switch at the top, **✨ AI review | 🌐 Translation**; each result is stored on the document (`doc.aiReview`, `doc.translation`) and the missing one can be made from the switch. AI review is the default (Settings → Scan & Translate). If AI can't run (no key, free quota used up, offline), the on-device translation is shown and the reason appears on the AI tab.
+- **Viewer**: tapping a finished page now opens a read-only, PDF-style viewer (`src/ui/viewer.js`): all pages stacked, pinch or double-tap to zoom up to 600 %, pan by scrolling, page counter, Share and Translate. **Edit** is an extra button there (and still in the page ⋯ menu). Pages that aren't finished yet still open the editor.
+- Tested with Playwright (mocked Gemini success and a 429 quota error), light and dark, zero page errors.
+
 ## v3.1.0 — Scan & Translate, fully offline (2026-12-05)
 - **Scan & Translate** (home banner, Tools → Convert, ＋ menu, card at the top of a document): the letter is stored as a normal scan, then read in German (OCR), translated to English on the phone and summarised.
 - **On-device by default** — no account, no usage limits: Firefox Translations' German→English model run by Bergamot (`vendor/bergamot`, ~41 MB, MPL-2.0; downloaded on first use and kept in a cache that survives app updates). A rule-based analyser (`src/core/docintel.js`) finds the document type, sender, date, total, references, IBAN, paid status and the to-dos with due dates (`bis zum …`, `innerhalb von 4 Wochen`, `eines Monats` …, counted from the letter date).
