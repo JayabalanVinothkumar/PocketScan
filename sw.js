@@ -1,5 +1,5 @@
 // Offline cache for PocketScan Studio. Bump VERSION on every release and list every shipped file.
-const VERSION = "studio-3.3.1";
+const VERSION = "studio-3.4.0";
 // Engines live in their own cache that survives app updates, so the ~55 MB of models download only once.
 const ENGINE_CACHE = "pocketscan-engines-1";
 const SHELL = [
@@ -17,6 +17,7 @@ const SHELL = [
   "./src/core/mt.js",
   "./src/core/ocr.js",
   "./src/core/pdf.js",
+  "./src/core/pagefind.js",
   "./src/core/pipeline.js",
   "./src/core/prefs.js",
   "./src/core/spring.js",
@@ -67,8 +68,13 @@ const SHELL = [
   "./assets/icon-180.png",
   "./assets/icon-512.png",
 ];
-// Text recognition + PDF import engines (~14 MB): cached at install so they work offline; a failure here never blocks the app.
+// Page finder, text recognition + PDF import engines (~28 MB): cached at install so they work offline; a failure here never blocks the app.
 const ENGINES = [
+  "./vendor/pagefind/pagefind.wasm",
+  "./vendor/pagefind/pagefind.bin",
+  "./vendor/pagefind/corners.onnx",
+  "./vendor/pagefind/ort.wasm-core.min.js",
+  "./vendor/pagefind/ort-wasm-simd.wasm",
   "./vendor/pdfjs/pdf.min.mjs",
   "./vendor/pdfjs/pdf.worker.min.mjs",
   "./vendor/tesseract/core/tesseract-core-lstm.wasm.js",

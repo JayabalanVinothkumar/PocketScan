@@ -1,7 +1,8 @@
 // Full-screen in-app camera: live page outline, batch shots, torch, and a hand-off to the iPhone camera or Photos.
 import { h, icon } from "./dom.js";
 import { spring, SPRINGS, pressable } from "../core/spring.js";
-import { detectQuad, mkCanvas, toBlob, free } from "../core/imaging.js";
+import { mkCanvas, toBlob, free, clamp } from "../core/imaging.js";
+import { detectLive, loadPageFinder } from "../core/pagefind.js";
 import { confirmSheet } from "./confirm.js";
 
 let cam = null;
@@ -34,7 +35,7 @@ export function openCamera({ onDone, onNative, onPhotos, onCancel, hint = "" }) 
   document.body.append(el);
   [cancel, native, torch, shutter, done, stack].forEach((b) => pressable(b, { scale: 0.92 }));
 
-  cam = { shots: [], close };
+  cam = { shots: [], close }; loadPageFinder();
   let stream = null, track = null, timer = 0, quad = null, torchOn = false, small = null;
   spring({ from: { s: 0.92, o: 0 }, to: { s: 1, o: 1 }, config: SPRINGS.default, onUpdate: ({ s, o }) => { el.style.transform = `scale(${s})`; el.style.opacity = Math.min(1, o); } });
 
@@ -50,15 +51,25 @@ export function openCamera({ onDone, onNative, onPhotos, onCancel, hint = "" }) 
     video.srcObject = stream; try { await video.play(); } catch { }
     const showRes = () => (res.textContent = video.videoWidth ? `${(video.videoWidth * video.videoHeight / 1e6).toFixed(1)} MP` : "");
     video.onloadedmetadata = video.onresize = showRes; showRes();
-    timer = setInterval(detect, 350);
+    detect();
   })();
 
-  function detect() {
+  // Looks for the page a few times a second and rests at least twice as long as each look took.
+  let misses = 0;
+  async function detect() {
+    const t0 = performance.now(); try { await look(); } catch { }
+    if (timer !== -1) timer = setTimeout(detect, clamp(2 * (performance.now() - t0), 160, 900));
+  }
+  async function look() {
     if (!video.videoWidth || document.hidden) return;
-    const s = 320 / Math.max(video.videoWidth, video.videoHeight); small = small || mkCanvas(1, 1);
+    const s = 640 / Math.max(video.videoWidth, video.videoHeight); small = small || mkCanvas(1, 1);
     small.width = Math.round(video.videoWidth * s); small.height = Math.round(video.videoHeight * s);
     small.getContext("2d").drawImage(video, 0, 0, small.width, small.height);
-    const q = detectQuad(small); quad = q[0][0] === 0.04 && q[0][1] === 0.04 ? null : q; draw();
+    const q = await detectLive(small); if (timer === -1) return;
+    if (!q) { if (++misses > 2) quad = null; }
+    else { misses = 0; const still = quad && q.every((p, i) => Math.hypot(p[0] - quad[i][0], p[1] - quad[i][1]) < 0.03);   // calm outline while the phone is steady
+      quad = still ? q.map((p, i) => [(p[0] + quad[i][0]) / 2, (p[1] + quad[i][1]) / 2]) : q; }
+    draw();
   }
   function draw() {
     const box = view.getBoundingClientRect(), dpr = devicePixelRatio || 1;
@@ -83,7 +94,7 @@ export function openCamera({ onDone, onNative, onPhotos, onCancel, hint = "" }) 
   });
   torch.addEventListener("click", async () => { torchOn = !torchOn; try { await track.applyConstraints({ advanced: [{ torch: torchOn }] }); torch.classList.toggle("on", torchOn); } catch { torchOn = false; } });
 
-  function stop() { clearInterval(timer); stream?.getTracks().forEach((t) => t.stop()); stream = null; video.srcObject = null; }
+  function stop() { clearTimeout(timer); timer = -1; stream?.getTracks().forEach((t) => t.stop()); stream = null; video.srcObject = null; }
   function finish() { const s = cam.shots; cam.shots = []; close(true); onDone(s); }
   async function close(silent = false) {
     if (!cam) return;

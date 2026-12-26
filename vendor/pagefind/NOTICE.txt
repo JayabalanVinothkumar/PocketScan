@@ -1,0 +1,8 @@
+Page-finding networks used by src/core/pagefind.js. Everything runs on the device; no photo is uploaded.
+
+pagefind.wasm, pagefind.bin   scanic 2.0.0 / scanic-ml 0.3.0 (DocCornerNet LEAN), MIT, https://github.com/marquaye/scanic
+                              pagefind.wasm is the plain-SIMD engine build, unpacked from its base64 module.
+corners.onnx                  DocAligner lcnet100, Apache-2.0, https://github.com/DocsaidLab/DocAligner
+                              Modified: weights compressed to int8 (file from @nota-kit/models 0.1.0).
+ort.wasm-core.min.js,         ONNX Runtime Web 1.17.3, MIT, https://github.com/microsoft/onnxruntime
+ort-wasm-simd.wasm            Unmodified, apart from the removed source-map comment.

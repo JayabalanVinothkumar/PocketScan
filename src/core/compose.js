@@ -1,7 +1,8 @@
 // Building pages that don't come straight from one photo: imported PDF pages, ID cards (front + back on one
 // A4 sheet at real size) and ID photos (one photo + a 10×15 cm print sheet).
 import * as store from "./store.js";
-import { loadCanvas, scaleCanvas, detectQuad, renderPage, makeThumb, mkCanvas, toBlob, free, rotateCanvas } from "./imaging.js";
+import { loadCanvas, scaleCanvas, renderPage, makeThumb, mkCanvas, toBlob, free, rotateCanvas } from "./imaging.js";
+import { detectPage } from "./pagefind.js";
 import { maxSide } from "./prefs.js";
 import { emit } from "./bus.js";
 
@@ -50,7 +51,7 @@ export async function composeIdCard(blobs, onStep) {
   for (let i = 0; i < Math.min(2, blobs.length); i++) {
     onStep?.(i, Math.min(2, blobs.length));
     const src = await loadCanvas(blobs[i], maxSide()), prev = scaleCanvas(src, 1400);
-    const page = { quad: detectQuad(prev), filter: "auto", adj: { b: 0, c: 0, s: 45 }, rot: 0, straight: false };
+    const page = { quad: await detectPage(prev), filter: "auto", adj: { b: 0, c: 0, s: 45 }, rot: 0, straight: false };
     if (prev !== src) free(prev);
     let card = renderPage(src, page, 2000); free(src);
     if (card.height > card.width) { const r = rotateCanvas(card, 1); free(card); card = r; }

@@ -6,7 +6,8 @@ import { h, icon, toast } from "./dom.js";
 import { openSheet } from "./sheet.js";
 import { spring, SPRINGS, pressable } from "../core/spring.js";
 import { MODES_LIST } from "./labels.js";
-import { detectQuad, warp, straighten, applyFilter, imageDataToCanvas, rotateCanvas, scaleCanvas, ctx2, free, clamp } from "../core/imaging.js";
+import { warp, straighten, applyFilter, imageDataToCanvas, rotateCanvas, scaleCanvas, ctx2, free, clamp, isDefaultQuad } from "../core/imaging.js";
+import { detectPage } from "../core/pagefind.js";
 import { prefs, PREVOUT } from "../core/prefs.js";
 import { finishPage } from "../core/pipeline.js";
 import * as store from "../core/store.js";
@@ -126,7 +127,7 @@ export function openEditor({ docId, page: original, prev, isNew = false, mode = 
       chips.classList.toggle("hidden", m === "crop");
       if (m === "crop") {
         adj.classList.add("hidden");
-        tools.replaceChildren(tb("wand", "Auto detect", () => { quad = detectQuad(prev); warped = null; drawCrop(); toast("Edges detected"); }),
+        tools.replaceChildren(tb("wand", "Auto detect", async () => { const q = await detectPage(prev); if (!prev.width || current !== "crop") return; quad = q; warped = null; drawCrop(); toast(isDefaultQuad(q) ? "No page edges found" : "Edges detected"); }),
           tb("full", "Whole image", () => { quad = [[0, 0], [1, 0], [1, 1], [0, 1]]; warped = null; drawCrop(); }),
           tb("check", "Use crop", () => setMode("enhance")));
         requestAnimationFrame(layoutCrop);

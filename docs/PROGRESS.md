@@ -1,5 +1,13 @@
 # Progress
 
+## v3.4.0 — New page finder (2026-12-26)
+- **Auto-crop rebuilt** (`src/core/pagefind.js`). The old detector took the largest bright blob, so light desks, glare and shadows pulled the outline off the page. Now two small on-device networks propose corners, every side is snapped to the real paper edge at higher resolution, and the best outline wins. Used for import, camera shots, the live outline, Auto detect and ID cards. The old detector remains as the fallback.
+- **True A4 proportions**: `warp` works out the real shape from the perspective and gives A4 pages exactly 1 : √2.
+- **Live outline** is steadier and disappears when no page is in view.
+- Offline: about 5 MB extra download (compressed), cached once with the other engines.
+- Measured on labelled phone photos (crop overlaps the true page by ≥ 90 %): A4 on a clear desk 369 / 369 (old: 13); close-ups with pens and a cable across the page 48 % (old: 0 %); mixed web photos of receipts, books and papers 86 % (old: 31 %).
+- Tested in Chromium at 393×852: import, crop, Auto detect, live camera, offline reload. Not tested in Safari.
+
 ## v3.3.0 — All of FuelTrack's AI services (2026-12-05)
 - AI review now uses the same services as FuelTrack, tried top to bottom with fail-over: Gemini Flash-Lite, Groq, Mistral, Gemini Flash, OpenRouter, Claude. Groq and Mistral go through the FuelTrack relay (URL + password).
 - Settings → **AI services**: status dot, ↑ to reorder, on/off, tap to set key and model; **Relay** fields. Same field names as FuelTrack, so FuelTrack's settings fill gaps when visible.

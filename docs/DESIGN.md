@@ -34,6 +34,7 @@ Glass banner under the home tool grid and a glass card at the top of a translate
 ## Code map
 - `src/core/mt.js` (Bergamot German→English), `src/core/docintel.js` (offline summary + to-dos), `src/core/ai.js` (optional Gemini/Claude), `src/core/md.js`, `src/core/textpdf.js` (English PDF + .ics), `src/ui/translate.js` (run + preview), `styles/translate.css`.
 - `vendor/` — Tesseract.js (OCR, eng+deu) and pdf.js, loaded lazily and cached by the service worker.
+- `src/core/pagefind.js` — page finder: networks (`vendor/pagefind`) → edge snapping → choice. Scoring weights are in `T`; tuned and checked against SmartDoc 2015 frames and the DocCornerDataset `test_reviewed` split (photos are not in the repo).
 - `src/core` — `ocr`, `docx` + `zip`, `compose` (PDF import, ID card, ID photo, merge/split), `store` (IndexedDB, same DB as v1), `imaging` (detect, warp, enhancement modes), `pdf`, `pipeline` (save-first capture), `prefs`, `spring`, `gestures`, `bus`, `util`.
 - `src/ui` — one file per view or sheet: `home`, `tabbar`, `tools`, `me`, `convert` (Extract Text, To Word, PDF tools, ID photo, pickers), `header`, `pager`, `grid`, `transition`, `tile`, `actionbar`, `addmenu`, `editor`, `camera`, `docsheet`, `exportsheet`, `settings`, `stats`, `confirm`, `status`, `charts`, `sheet`, `dom`, `labels`.
 - `src/gl` — `gl`, `backdrop`, `lens`, `fx`.

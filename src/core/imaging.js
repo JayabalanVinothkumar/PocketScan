@@ -39,6 +39,7 @@ export function blurGray(g, w, h, r) {
   return o;
 }
 export const DEFAULT_QUAD = () => [[0.04, 0.04], [0.96, 0.04], [0.96, 0.96], [0.04, 0.96]];
+export const isDefaultQuad = q => q[0][0] === 0.04 && q[0][1] === 0.04 && q[2][0] === 0.96;
 export function convexHull(pts) {
   pts.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
   const cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
@@ -97,11 +98,25 @@ export function detectQuad(src) {
 }
 
 /* ================= perspective warp ================= */
+// Real width ÷ height of a flat rectangle photographed at an angle (q = pixel corners tl,tr,br,bl; Zhang & He 2006).
+export function trueAspect(q, W, H) {
+  const s = Math.max(W, H), m = i => [(q[i][0] - W / 2) / s, (q[i][1] - H / 2) / s, 1], m1 = m(0), m2 = m(1), m3 = m(3), m4 = m(2);
+  const cr = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const k2 = dot(cr(m1, m4), m3) / dot(cr(m2, m4), m3), k3 = dot(cr(m1, m4), m2) / dot(cr(m3, m4), m2);
+  const n2 = m2.map((v, i) => k2 * v - m1[i]), n3 = m3.map((v, i) => k3 * v - m1[i]);
+  let f2 = -(n2[0] * n3[0] + n2[1] * n3[1]) / (n2[2] * n3[2]);
+  if (!(Math.abs(n2[2] * n3[2]) > 1e-4) || !(f2 > 0.25 && f2 < 9)) f2 = 0.65;                 // no usable vanishing points: assume a phone's main camera
+  return Math.sqrt(((n2[0] ** 2 + n2[1] ** 2) / f2 + n2[2] ** 2) / ((n3[0] ** 2 + n3[1] ** 2) / f2 + n3[2] ** 2));
+}
+const A4 = Math.SQRT2;
 export function warp(src, quadN, maxOut) {
   const W = src.width, H = src.height;
   const q = quadN.map(p => [p[0] * W, p[1] * H]);
   const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
   let ow = Math.max(dist(q[0], q[1]), dist(q[3], q[2])), oh = Math.max(dist(q[0], q[3]), dist(q[1], q[2]));
+  // A page that measures close to A4 gets exact A4 proportions, however tilted the photo was.
+  const ta = trueAspect(q, W, H), r = Math.max(ta, 1 / ta);
+  if (r > 1.33 && r < 1.54 && Math.max(ow, oh) < 1.95 * Math.min(ow, oh)) { const area = ow * oh; ow = Math.sqrt(area * (ta > 1 ? A4 : 1 / A4)); oh = area / ow; }
   const k = Math.min(1, maxOut / Math.max(ow, oh)); ow = Math.max(2, Math.round(ow * k)); oh = Math.max(2, Math.round(oh * k));
   const [[x0, y0], [x1, y1], [x2, y2], [x3, y3]] = q;
   let a, b, c, d, e, f, g, h;

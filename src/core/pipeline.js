@@ -3,7 +3,8 @@
 import * as store from "./store.js";
 import { emit } from "./bus.js";
 import { prefs, maxSide, PREV } from "./prefs.js";
-import { loadCanvas, scaleCanvas, detectQuad, renderPage, makeThumb, toBlob, free } from "./imaging.js";
+import { loadCanvas, scaleCanvas, renderPage, makeThumb, toBlob, free } from "./imaging.js";
+import { detectPage } from "./pagefind.js";
 
 export const markBusy = (on) => (prefs.busy = on);
 
@@ -25,7 +26,7 @@ export async function prepareSource(d, page) {
   const canvas = await loadCanvas(raw, maxSide());
   const blob = await toBlob(canvas, "image/jpeg", 0.95);
   const prev = scaleCanvas(canvas, PREV);
-  page.quad = detectQuad(prev);
+  page.quad = await detectPage(prev);
   await store.putBlob("src_" + page.id, blob); await store.delBlob("raw_" + page.id);
   page.pending = "src"; await store.saveDoc(d);
   markBusy(false);
